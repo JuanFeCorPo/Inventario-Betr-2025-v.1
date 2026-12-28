@@ -7,20 +7,14 @@
 //  Lógica pura; los meses van de 1 a 12.
 // ─────────────────────────────────────────────
 
-import { CATEGORIAS_CON_MANTENIMIENTO } from '../config/constants';
 import { agruparPuestos } from './puestos';
-import { aplicaMantenimiento } from './maintenance';
+import { aplicaMantenimiento, esServidor, mesesSinHacer, planDe, vaEnCronograma, esComputador } from './maintenance';
 import { diaDeTimestamp } from './format';
 import { coincide } from './texto';
 
 export const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-export const MES_PROGRAMADO = 6; // junio: ver NOTA 1 del formato
 export const PRIMER_ANIO = 2024;
 
-const esComputador = (i) => CATEGORIAS_CON_MANTENIMIENTO.includes(i?.categoria);
-// Servidores y NAS van en el formato aunque su categoría sea otra
-const esServidor = (i) => /\b(servidor|nas)\b/i.test(i?.nombre ?? '');
-const vaEnCronograma = (i) => esComputador(i) || esServidor(i);
 const natural = (a, b) => String(a).localeCompare(String(b), 'es', { numeric: true, sensitivity: 'base' });
 
 // Equipos que pueden salir en el año (los De Baja, solo si tuvieron algo ese año: ver filasCronograma).
@@ -29,14 +23,6 @@ export const candidatosCronograma = (items, anio) => items.filter(i => {
   if (i.estado !== 'De Baja') return true;
   return [i.fecha_baja, i.ultimoMantenimiento].some(f => (diaDeTimestamp(f)?.getFullYear() ?? 0) >= anio);
 });
-
-export const planPorDefecto = (item, anio) => {
-  // aplicaMantenimiento mira la categoría: un servidor cuenta como CPU
-  if (!vaEnCronograma(item) || !aplicaMantenimiento({ ...item, categoria: 'CPU' })) return [];
-  const ingreso = diaDeTimestamp(item.fechaIngreso) ?? diaDeTimestamp(item.createdAt);
-  return ingreso && ingreso >= new Date(anio, MES_PROGRAMADO, 1) ? [] : [MES_PROGRAMADO]; // llegó después de junio
-};
-export const planDe = (item, anio) => item?.cronograma?.[anio]?.plan ?? planPorDefecto(item, anio);
 
 // Un mantenimiento del puesto se guarda también en el equipo: se cuenta una vez por día.
 // `deEquipos` y `dePuestos`: Map(id → registros de historial de tipo preventivo).
@@ -54,7 +40,7 @@ export const eventosPorEquipo = (items, deEquipos, dePuestos) => {
   const principal = new Map(items.filter(i => i.puestoId && esComputador(i)).map(i => [i.puestoId, i.id]));
   dePuestos.forEach((lista, puestoId) => lista.forEach(h => agregar(h.equipoId ?? principal.get(puestoId), h)));
   // Registros anteriores al historial con campos: al menos el último mantenimiento
-  items.forEach(i => { if (esComputador(i) && i.ultimoMantenimiento) agregar(i.id, { fecha: i.ultimoMantenimiento }); });
+  items.forEach(i => { if (vaEnCronograma(i) && i.ultimoMantenimiento) agregar(i.id, { fecha: i.ultimoMantenimiento }); });
   return new Map([...m].map(([id, dias]) => [id, [...dias.values()].sort((a, b) => a.fecha - b.fecha)]));
 };
 
@@ -105,7 +91,8 @@ export const filasCronograma = ({ items, puestos, eventos, anio }) => {
     .map((f, i) => ({ ...f, n: i + 1 }));
 };
 
-export const leFalta = (f) => f.plan.length > 0 && f.hechos.size === 0;
+// Queda algún mes programado sin ejecutar (la misma regla de los vencidos, ver mesesSinHacer)
+export const leFalta = (f) => aplicaMantenimiento(f.item) && mesesSinHacer(f.plan, Math.max(0, ...f.hechos.keys())).length > 0;
 export const resumenCronograma = (filas) => ({
   programados: filas.filter(f => f.plan.length > 0).length,
   ejecutados: filas.filter(f => f.hechos.size > 0).length,

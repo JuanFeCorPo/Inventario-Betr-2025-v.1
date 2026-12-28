@@ -42,7 +42,7 @@ src/
 │   ├── MaintenanceScreen.jsx    # Mantenimientos preventivos (Laptops/CPU)
 │   └── ConfigErrorScreen.jsx
 ├── components/
-│   ├── ui/index.jsx          # Átomos: Modal, Button, Input, Select, Dropdown, StatusBadge… (Modal y ToastHost van en el <body>)
+│   ├── ui/index.jsx          # Átomos: Modal, Button, Input, Select, Dropdown, StatusBadge… (Modal y Avisos van en el <body>)
 │   ├── AlertsBell.jsx         # Icono de notificaciones (dropdown) en el header
 │   ├── CategoryChart.jsx      # Donut de distribución por categoría
 │   ├── HistoryTimeline.jsx    # Línea de tiempo de trazabilidad
@@ -138,6 +138,8 @@ Un equipo pertenece a un puesto con `equipo.puestoId`. La hoja de vida **no se g
 `{ codigo ('T-0311-4F2'), creadoPor: { uid, email, nombre }, categoria: 'equipo' | 'internet' | 'software' | 'cuentas' | 'impresora' | 'otro', urgencia: 'normal' | 'bloquea', puestoId?, puestoNombre, equipoId?, equipoNombre, equipoCodigo, descripcion, estado: 'recibido' | 'en_proceso' | 'resuelto', creadoAt (hora del servidor), actualizado, mensajes: [{ autor: 'ti' | 'colaborador', nombre, texto, fecha, resolucion? }], vistoPorTI, vistoPorColaborador, tomadoPor?, equipoEnMantenimiento?, solucion?, resueltoAt?, resueltoPor? }`.
 
 - **Colaborador** (`ColaboradorScreen`, `useMiPuesto` / `useMisTickets`): ve sus puestos (su correo en `puestos.correos`, que T.I. escribe en Editar puesto) y los equipos de esos puestos, reporta (`ReportarModal`) y conversa en sus solicitudes.
+- **Reabrir** (colaborador): en un ticket resuelto puede contar qué volvió a fallar; pasa a `recibido` con un mensaje `reapertura: true` y sin leer para T.I. Lo permite `isValidTicketReopen` en las reglas (hay que publicarlas para que funcione).
+- **Ticket por otra persona** (`NuevoTicketModal`, `useTickets.crearPor`): el Administrador lo crea a nombre de un colaborador con cuenta; queda con `registradoPor` y, si se toma de una vez, en proceso. Los borradores de respuesta son por ticket.
 - **T.I.** (`SolicitudesScreen`, `useTicketsTI`): bandeja con abiertas primero (las que impiden trabajar arriba). Tomar (opcional: el equipo pasa a En Mantenimiento), responder, resolver y reabrir. Al **resolver**, en un solo lote: la solicitud queda resuelta y, si se marca, la hoja de vida del puesto recibe una **Novedad** (el reporte, con quién lo hizo) y un **Correctivo** (la solución); el equipo recibe el correctivo en su historial y vuelve al estado elegido.
 - **Archivos adjuntos** (PDF, JPG, PNG o WEBP; `utils/adjuntos.js`, `AdjuntosUI.jsx`, `useAdjuntos`): sin Firebase Storage (pide plan Blaze), cada archivo se guarda en base64 partido en documentos de ≤700 KB en `tickets/{id}/partes/{archivoId}_{n}` y el mensaje (o el ticket, si se adjunta al reportar) lleva solo su ficha `{ id, nombre, tipo, tamano, partes }` en `adjuntos`. Máximo **5 MB por mensaje en total** y 3 archivos; las fotos se reducen solas (máx. 1600 px, JPEG) antes de subirse. Los pedazos se escriben en el mismo lote que el mensaje (`escribirAdjuntos` en `useTickets`) y se leen bajo demanda con `leerAdjunto`. Las reglas dejan al colaborador subir y leer solo los de sus tickets (`getAfter`, porque el ticket puede crearse en el mismo lote). Si se activa Blaze, migrar a Storage cambiando solo `escribirAdjuntos` y `leerAdjunto`.
 - **Reglas** (`firestore.rules`): el Colaborador solo lee los puestos con su correo, los equipos de esos puestos (consulta por `puestoId ==`) y sus propias solicitudes; crea solicitudes a su nombre (validadas: campos, categoría, hora del servidor, puesto propio) y solo puede agregar mensajes. Tomar/resolver es del Administrador (regla general).
@@ -160,15 +162,19 @@ El Administrador cambia el rol de cualquiera desde `UsersScreen` (selector de 3 
 
 ### 3.4 Navegación del personal de T.I.
 
-`App.jsx` manda al Colaborador a `ColaboradorScreen` y al personal de T.I. a `StaffApp`, que pinta el marco `AppShell` (pestañas Inicio · Solicitudes · Puestos · Mantenimientos, Avisos y menú de cuenta con Usuarios) y la pantalla activa. `useResumenTI` calcula para el marco lo que pide atención (solicitudes sin atender, puestos con pendientes, mantenimientos vencidos y alertas del inventario). Inicio tiene la bienvenida en una línea con el **buscador de toda la app** (`BuscadorGlobal`, `/` o Ctrl+K desde cualquier pantalla): equipos, puestos, personas y tickets abiertos, con `utils/buscar.js` y `utils/texto.js` (sin tildes ni mayúsculas, por palabras en cualquier orden; todos los buscadores usan `coincide`). `InventoryDashboard` empieza con la franja **Hoy** (`HoyBand`) y sigue con el inventario.
+`App.jsx` manda al Colaborador a `ColaboradorScreen` y al personal de T.I. a `StaffApp`, que pinta el marco `AppShell` (pestañas Inicio · Solicitudes · Puestos · Mantenimientos, Avisos y menú de cuenta con Usuarios) y la pantalla activa. `useResumenTI` calcula para el marco lo que pide atención (solicitudes sin atender, puestos con pendientes, mantenimientos vencidos y alertas del inventario).
+
+**Direcciones** (`utils/rutas.js`, `hooks/useNavegacion.js`): cada pantalla, ficha, hoja y ticket tiene su `#/…`; Atrás, recargar y compartir enlace funcionan. Atrás cierra primero la ventana abierta y, si tiene cambios (`Modal sucio`), pregunta. **Cambios sin guardar** (`hooks/useSinGuardar.js`): aviso al recargar y borradores en memoria, que se olvidan al cerrar sesión. **Avisos** (`useToast` + `<Avisos />` en `App.jsx`): un solo aviso para toda la app, sobrevive al cambiar de sección.
+
+Inicio tiene la bienvenida en una línea con el **buscador de toda la app** (`BuscadorGlobal`, `/` o Ctrl+K desde cualquier pantalla): equipos, puestos, personas y tickets abiertos, con `utils/buscar.js` y `utils/texto.js` (sin tildes ni mayúsculas, por palabras en cualquier orden; todos los buscadores usan `coincide`). `InventoryDashboard` empieza con la franja **Hoy** (`HoyBand`) y sigue con el inventario.
 
 ## 4. Funcionalidades principales
 
 ### 4.1 Inventario (CRUD + trazabilidad)
-Tabla en escritorio / tarjetas en móvil, con búsqueda, filtro por categoría y estado. Cada acción de Administrador (editar, dar de baja, agregar nota) queda registrada en `historial`. El modal de detalle combina tres fuentes de historial: la entrada sintética de creación, historial legado embebido (equipos antiguos) y la subcolección `historial` en vivo.
+Tabla en escritorio / tarjetas en móvil, con búsqueda, filtro por categoría y estado. Cada acción de Administrador (editar, dar de baja, agregar nota) queda registrada en `historial`. Dar de baja (`usePuestos.darDeBaja`) saca el equipo de su puesto y lo anota en la hoja de vida; "Elegir varios" cambia el estado de varios a la vez (`cambiarEstado`). Las dos devuelven Deshacer. Al crear se puede asignar el puesto y seguir con otro equipo. El modal de detalle combina tres fuentes de historial: la entrada sintética de creación, historial legado embebido (equipos antiguos) y la subcolección `historial` en vivo.
 
 ### 4.2 Mantenimiento preventivo (`MaintenanceScreen`, `utils/maintenance.js`)
-Solo aplica a **Laptops y CPU**. Vista separada, con lista agrupada por urgencia: **Vencidos → Esta semana → Este mes → Próximos**, calculada a partir de `ultimoMantenimiento` (o `fechaIngreso` si nunca tuvo uno) + `frecuenciaMantenimientoMeses` (default 6, editable por equipo).
+Aplica a **Laptops, CPU y servidores/NAS**. La regla la da el cronograma: un equipo **vence al terminar su mes programado sin ejecutarse**. Solo si no tiene mes programado se usa `ultimoMantenimiento` (o `fechaIngreso`) + `frecuenciaMantenimientoMeses` (default 6). La misma cifra (`getMaintenanceInfo`) sale en Inicio, la pestaña, la vista por urgencia y el cronograma.
 
 **Registrar varios:** "Elegir varios" marca equipos (o una columna entera) y `registrarPreventivos` (`usePuestos`) escribe en lote la misma fecha y los mismos trabajos en cada equipo y en su puesto.
 
@@ -182,7 +188,7 @@ En la vista "Por urgencia" se excluyen automáticamente:
 Vive como ícono de campana en el header (no como banner fijo), con contador de alertas activas. Reglas actuales:
 - **Categoría con ≥3 equipos "Fuera de Servicio".**
 - **Equipos estancados** >30 días en Mantenimiento/Fuera de Servicio.
-- **Mantenimiento preventivo vencido** (Laptops/CPU).
+- **Mantenimiento preventivo vencido** (la misma regla de 4.2).
 
 Al descartar una alerta (botón "Ver" o la X), queda oculta 15 días (`utils/dismissedAlerts.js`) — compartido entre todos los administradores vía Firestore (`dismissedAlerts/`), y **reaparece** si el problema sigue sin resolverse pasado ese plazo.
 

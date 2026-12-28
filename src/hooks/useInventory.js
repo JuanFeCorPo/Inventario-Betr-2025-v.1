@@ -1,7 +1,8 @@
 // ─────────────────────────────────────────────
 //  src/hooks/useInventory.js
 //  Toda la lógica de Firestore en un solo hook:
-//  lectura en tiempo real + CRUD de equipos
+//  lectura en tiempo real + CRUD de equipos.
+//  Dar de baja y cambiar de estado van en usePuestos: también tocan la hoja del puesto.
 // ─────────────────────────────────────────────
 
 import { useState, useEffect } from 'react';
@@ -11,7 +12,7 @@ import {
 } from 'firebase/firestore';
 import { EQUIPOS_PATH, EQUIPOS_ELIMINADOS_PATH } from '../config/firebase';
 import { formatFecha, fechaDeISO, diaDeTimestamp, isoDeTimestamp } from '../utils/format';
-import { CATEGORIAS_CON_MANTENIMIENTO } from '../config/constants';
+import { vaEnCronograma } from '../utils/maintenance';
 
 const HISTORIAL = 'historial';
 
@@ -94,33 +95,16 @@ const useInventory = (db, user) => {
         await addDoc(collection(db, EQUIPOS_PATH, id, HISTORIAL), entry);
       }
     } else {
-      await addDoc(collection(db, EQUIPOS_PATH), {
+      const ref = await addDoc(collection(db, EQUIPOS_PATH), {
         ...data,
         addedBy: user.uid,
         addedByEmail: user.email,
         createdAt: Timestamp.now(),
         estadoDesde: Timestamp.now(),
       });
+      return { ...data, id: ref.id };
     }
-  };
-
-  // ── Dar de baja ──────────────────────────────
-  const deactivateItem = async (id, reason, fecha) => {
-    const ref            = doc(db, EQUIPOS_PATH, id);
-    const fechaTimestamp = Timestamp.fromDate(fechaDeISO(fecha));
-    await updateDoc(ref, {
-      estado: 'De Baja',
-      estadoDesde: Timestamp.now(),
-      fecha_baja: fechaTimestamp,
-      motivo_baja: reason,
-    });
-    const entry = {
-      timestamp: Timestamp.now(),
-      user: user.email,
-      action: `Equipo dado de baja.\nMotivo: ${reason}`,
-      fechaBaja: fechaTimestamp,
-    };
-    await addDoc(collection(db, EQUIPOS_PATH, id, HISTORIAL), entry);
+    return itemData;
   };
 
   // ── Agregar nota (no toca observaciones) ─────
@@ -144,7 +128,7 @@ const useInventory = (db, user) => {
       ...(reporta?.trim() ? { reporta: reporta.trim() } : {}),
       action: `${etiqueta} (${formatFecha(fechaTs.toDate())}).\n${desc}${reporta?.trim() ? `\nReporta: ${reporta.trim()}` : ''}`,
     });
-    if (tipo === 'preventivo' && CATEGORIAS_CON_MANTENIMIENTO.includes(equipo.categoria)) {
+    if (tipo === 'preventivo' && vaEnCronograma(equipo)) {
       const previo = equipo.ultimoMantenimiento?.toMillis?.() ?? 0;
       if (fechaTs.toMillis() > previo) batch.update(doc(db, EQUIPOS_PATH, equipo.id), { ultimoMantenimiento: fechaTs });
     }
@@ -233,7 +217,7 @@ const useInventory = (db, user) => {
     await deleteDoc(doc(db, EQUIPOS_ELIMINADOS_PATH, backup.tombstoneId));
   };
 
-  return { items, loading, saveItem, deactivateItem, deleteItem, restoreItem, importItems, addNote, registrarEvento, completarCargadores };
+  return { items, loading, saveItem, deleteItem, restoreItem, importItems, addNote, registrarEvento, completarCargadores };
 };
 
 export default useInventory;

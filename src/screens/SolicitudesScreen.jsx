@@ -6,17 +6,19 @@
 // ─────────────────────────────────────────────
 
 import { Fragment, useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { ArrowLeft, Search, Loader2, Inbox, AlertOctagon, CheckCircle2, RotateCcw, Hand, X } from 'lucide-react';
-import { Button, Field, Spinner, ToastHost } from '../components/ui';
+import { ArrowLeft, Plus, Wrench, Search, Loader2, Inbox, AlertOctagon, CheckCircle2, RotateCcw, Hand, X } from 'lucide-react';
+import { Button, Field, Spinner } from '../components/ui';
 import { fieldClass } from '../components/ui/fieldClasses';
 import useAsyncAction from '../hooks/useAsyncAction';
 import useToast from '../hooks/useToast';
+import { useBorrador } from '../hooks/useSinGuardar';
 import { useTicketsTI, leerAdjunto } from '../hooks/useTickets';
 import { tituloTicket, ordenarTickets, haceCuanto, estaAbierto, pendientesTI, URGENCIAS, CATEGORIAS_TICKET } from '../utils/tickets';
 import { formatFechaHora } from '../utils/format';
 import { coincide, camposTicket } from '../utils/buscar';
 import { teclasRadio, tabRadio } from '../hooks/usePopover';
 import { EstadoTicket, Conversacion, CampoMensaje, PuntoNuevo } from '../components/tickets/TicketUI';
+import NuevoTicketModal from '../components/tickets/NuevoTicketModal';
 
 const FILTROS = [['abiertos', 'Abiertos'], ['resueltos', 'Resueltos'], ['todos', 'Todos']];
 const ESTADOS_FINALES = ['En Uso', 'Disponible', 'Fuera de Servicio'];
@@ -49,17 +51,16 @@ const Dato = ({ label, className = '', children }) => (
   </div>
 );
 
-// Acciones según el estado: tomar, resolver, reabrir.
+// Acciones según el estado: tomar, resolver, reabrir. Va con key={t.id}: cada ticket tiene lo suyo,
+// y una solución a medio escribir sigue ahí al volver a él.
 const Acciones = ({ t, acciones, onAviso }) => {
   const [mantenimiento, setMantenimiento] = useState(false);
-  const [resolviendo, setResolviendo] = useState(false);
-  const [solucion, setSolucion] = useState('');
+  const [solucion, setSolucion] = useBorrador(`solucion:${t.id}`, '');
+  const [resolviendo, setResolviendo] = useState(!!solucion && estaAbierto(t));
   const [registrar, setRegistrar] = useState(true);
   const [estadoFinal, setEstadoFinal] = useState('En Uso');
   const [errorSol, setErrorSol] = useState('');
   const { busy, error, run } = useAsyncAction();
-
-  useEffect(() => { setMantenimiento(false); setResolviendo(false); setSolucion(''); setRegistrar(true); setEstadoFinal('En Uso'); setErrorSol(''); }, [t.id]);
 
   if (t.estado === 'resuelto') {
     return (
@@ -75,6 +76,7 @@ const Acciones = ({ t, acciones, onAviso }) => {
     if (solucion.trim().length < 3) { setErrorSol('Escribe qué se hizo para solucionarlo.'); return; }
     run(async () => {
       await acciones.resolver(t, { solucion, registrarEnHoja: registrar, estadoEquipo: estadoFinal });
+      setResolviendo(false); setSolucion('');
       onAviso(registrar && t.puestoId ? `Ticket resuelto y registrado en la hoja de vida de ${t.puestoNombre}` : 'Ticket resuelto');
     }, 'No se pudo resolver. Revisa tu conexión e inténtalo de nuevo.');
   };
@@ -96,13 +98,21 @@ const Acciones = ({ t, acciones, onAviso }) => {
         </div>
       )}
 
-      {!resolviendo ? (
-        <Button variant="secondary" size="sm" className="flex items-center gap-1.5" onClick={() => setResolviendo(true)}>
+      {!resolviendo ? (<>
+        <Button variant={t.estado === 'en_proceso' ? 'primary' : 'secondary'} size="sm" className="flex items-center gap-1.5" onClick={() => setResolviendo(true)}>
           <CheckCircle2 size={14} /> Resolver
         </Button>
-      ) : (
+        {t.estado === 'en_proceso' && t.equipoId && (t.equipoEnMantenimiento ? (
+          <span className="text-xs text-brand-slate">{t.equipoNombre || 'El equipo'} está en mantenimiento</span>
+        ) : (
+          <Button variant="secondary" size="sm" disabled={busy} className="flex items-center gap-1.5"
+            onClick={() => run(async () => { await acciones.aMantenimiento(t); onAviso(`${t.equipoNombre || 'El equipo'} quedó en mantenimiento`); }, 'No se pudo enviar a mantenimiento.')}>
+            <Wrench size={13} aria-hidden="true" /> Enviar equipo a mantenimiento
+          </Button>
+        ))}
+      </>) : (
         <form onSubmit={resolver} noValidate className="space-y-3 p-3 rounded-xl border border-emerald-200 bg-emerald-50/50 animate-reveal">
-          <Field label="¿Qué se hizo?" required error={errorSol}>
+          <Field label="¿Qué se hizo?" required error={errorSol} hint={`${t.creadoPor?.nombre?.split(' ')[0] || 'La persona'} lo recibe como respuesta.`}>
             <textarea value={solucion} onChange={e => { setSolucion(e.target.value); setErrorSol(''); }} autoFocus
               placeholder="Ej: se cambió el mouse por el BM-INV-0538 y quedó funcionando." className={`${fieldClass} h-20 resize-none bg-white`} />
           </Field>
@@ -153,6 +163,7 @@ const Detalle = ({ t, isAdmin, acciones, onCerrar, onAviso, onVerPuesto, cargarA
         {/* El correo solo se parte antes de la @ */}
         <span className="block text-xs text-brand-gray">{(t.creadoPor?.email ?? '').split('@').map((x, i) => (i ? <Fragment key={i}><wbr />@{x}</Fragment> : x))}</span>
       </Dato>
+      {t.registradoPor && <Dato label="Registrado por">{t.registradoPor}</Dato>}
       <Dato label="Puesto">
         {t.puestoNombre}
         {t.puestoId && onVerPuesto && (
@@ -167,22 +178,36 @@ const Detalle = ({ t, isAdmin, acciones, onCerrar, onAviso, onVerPuesto, cargarA
       <Dato label="Urgencia">{URGENCIAS[t.urgencia]?.label}</Dato>
       <Dato label={t.estado === 'resuelto' ? 'Resuelto por' : 'Lo atiende'}>{t.estado === 'resuelto' ? t.resueltoPor : t.tomadoPor}</Dato>
     </dl>
-    {isAdmin && <div className="px-5 py-3 border-b border-brand-border bg-brand-bg/40"><Acciones t={t} acciones={acciones} onAviso={onAviso} /></div>}
+    {isAdmin && <div className="px-5 py-3 border-b border-brand-border bg-brand-bg/40"><Acciones key={t.id} t={t} acciones={acciones} onAviso={onAviso} /></div>}
     <div className="px-5 py-4 space-y-4">
       <Conversacion ticket={t} yo="ti" cargarAdjunto={cargarAdjunto} />
-      {isAdmin && estaAbierto(t) && <CampoMensaje onEnviar={(texto, archivos) => acciones.responder(t, texto, archivos)} placeholder={`Responder a ${t.creadoPor?.nombre?.split(' ')[0] || 'la persona'}…`} />}
+      {isAdmin && estaAbierto(t) && <CampoMensaje key={t.id} borrador={`respuesta:${t.id}`} onEnviar={(texto, archivos) => acciones.responder(t, texto, archivos)} placeholder={`Responder a ${t.creadoPor?.nombre?.split(' ')[0] || 'la persona'}…`} />}
     </div>
   </article>
 );
 
-const SolicitudesScreen = ({ db, user, onBack, onNavigate, ticketInicial = null }) => {
+const enGrande = () => window.matchMedia('(min-width: 1024px)').matches;
+
+// El ticket abierto y los filtros están en la dirección (ver hooks/useNavegacion).
+const SolicitudesScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAtras }) => {
   const isAdmin = user.role === 'Administrador';
   const { tickets, loading, ...acciones } = useTicketsTI(db, user);
-  const [filtro, setFiltro] = useState('abiertos');
-  const [term, setTerm] = useState('');
-  // Desde Inicio se llega con la solicitud ya abierta
-  const [selId, setSelId] = useState(ticketInicial);
-  const { toast, show: showToast, dismiss: dismissToast } = useToast();
+  const [filtro, setFiltro] = useState(nav.params.ver ?? 'abiertos');
+  const [term, setTerm] = useState(nav.params.q ?? '');
+  const deRuta = nav.params.ticketId ?? null;
+  const [selId, setSelId] = useState(deRuta);
+  const [nuevo, setNuevo] = useState({ montado: false, abierto: false });
+  const { show: showToast } = useToast();
+  useEffect(() => { setSelId(deRuta); }, [deRuta, nav.n]);
+  useEffect(() => { onReflejar({ ticketId: deRuta, ver: filtro === 'abiertos' ? '' : filtro, q: term.trim() }); }, [deRuta, filtro, term, onReflejar]);
+  // En pantalla grande la lista sigue a la vista: cambiar de ticket no llena el historial. En celular, Atrás vuelve a la lista.
+  const abrirTicket = (id) => onNavigate('solicitudes', { ticketId: id, ver: filtro === 'abiertos' ? '' : filtro, q: term.trim() }, enGrande() ? { quieto: true, reemplazar: true } : {});
+
+  const handleCrear = async (datos, { persona, tomar }) => {
+    const { id, codigo } = await acciones.crearPor(persona, datos, tomar);
+    setNuevo(p => ({ ...p, abierto: false }));
+    showToast(`Ticket ${codigo} creado a nombre de ${persona.nombre || persona.email}`, { action: { label: 'Ver', onClick: () => onNavigate('solicitudes', { ticketId: id }) } });
+  };
 
   const abiertos = tickets.filter(estaAbierto).length;
   const nuevas = pendientesTI(tickets).length;
@@ -196,7 +221,7 @@ const SolicitudesScreen = ({ db, user, onBack, onNavigate, ticketInicial = null 
   // Los archivos de la conversación abierta se leen de su ticket
   const cargarAdjunto = useCallback((adj) => leerAdjunto(db, selId, adj), [db, selId]);
   // En pantalla grande se abre la primera; al abrir una, se marca como vista
-  useEffect(() => { if (!selId && lista.length && window.matchMedia('(min-width: 1024px)').matches) setSelId(lista[0].id); }, [lista, selId]);
+  useEffect(() => { if (!selId && !deRuta && lista.length && enGrande()) setSelId(lista[0].id); }, [lista, selId, deRuta]);
   const marcar = useRef(acciones.marcarVisto);
   marcar.current = acciones.marcarVisto;
   const idPorMarcar = sel && isAdmin && sel.vistoPorTI === false ? sel.id : null;
@@ -217,6 +242,12 @@ const SolicitudesScreen = ({ db, user, onBack, onNavigate, ticketInicial = null 
               {loading ? 'Cargando…' : `${abiertos} abierto${abiertos === 1 ? '' : 's'}${nuevas ? ` · ${nuevas} ${nuevas === 1 ? 'pide' : 'piden'} atención` : ''} · lo que reportan los colaboradores`}
             </p>
           </div>
+          {isAdmin && (
+            <button type="button" onClick={() => setNuevo({ montado: true, abierto: true })} aria-label="Nuevo ticket" title="Registrar un ticket a nombre de otra persona"
+              className="ml-auto flex items-center justify-center gap-2 min-w-11 vidrio-naranja text-sm font-semibold px-3 sm:px-4 h-11 raton:h-10 rounded-xl transition flex-shrink-0">
+              <Plus size={15} aria-hidden="true" /> <span className="hidden sm:inline">Nuevo ticket</span>
+            </button>
+          )}
         </header>
 
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] 2xl:grid-cols-[minmax(0,480px)_minmax(0,1fr)] gap-4 items-start">
@@ -250,14 +281,14 @@ const SolicitudesScreen = ({ db, user, onBack, onNavigate, ticketInicial = null 
               </div>
             ) : (
               <ul className="divide-y divide-brand-border max-h-[calc(100vh-220px)] overflow-y-auto">
-                {lista.map(t => <Fila key={t.id} t={t} activa={t.id === selId} onClick={() => setSelId(t.id)} />)}
+                {lista.map(t => <Fila key={t.id} t={t} activa={t.id === selId} onClick={() => abrirTicket(t.id)} />)}
               </ul>
             )}
           </section>
 
           <div className={sel ? '' : 'hidden lg:block'}>
             {sel ? (
-              <Detalle t={sel} isAdmin={isAdmin} acciones={acciones} cargarAdjunto={cargarAdjunto} onCerrar={() => setSelId(null)} onAviso={(m) => showToast(m)}
+              <Detalle t={sel} isAdmin={isAdmin} acciones={acciones} cargarAdjunto={cargarAdjunto} onCerrar={() => onAtras({ ver: filtro === 'abiertos' ? '' : filtro, q: term.trim() })} onAviso={(m) => showToast(m)}
                 onVerPuesto={onNavigate ? (puestoId) => onNavigate('puestos', { puestoId }) : undefined} />
             ) : (
               <div className="bg-white/60 border border-dashed border-brand-border rounded-2xl py-16 text-center text-sm text-brand-gray">Elige un ticket para verlo.</div>
@@ -265,7 +296,7 @@ const SolicitudesScreen = ({ db, user, onBack, onNavigate, ticketInicial = null 
           </div>
         </div>
       </main>
-      <ToastHost toast={toast} onDismiss={dismissToast} />
+      {nuevo.montado && <NuevoTicketModal db={db} user={user} isOpen={nuevo.abierto} onClose={() => setNuevo(p => ({ ...p, abierto: false }))} onCrear={handleCrear} />}
     </div>
   );
 };

@@ -143,6 +143,52 @@ const usePuestos = (db, user) => {
     return conDeshacer([foto(equipo)], [ref], `retirar ${etiquetaEquipo(equipo)} de "${puesto.nombre}".`);
   };
 
+  // ── Dar de baja (uno o varios) ───────────────
+  // Si el equipo está en un puesto, sale de él y queda tachado en su hoja de vida.
+  // `lista`: [{ item, puesto }] (puesto = null si no está en ninguno).
+  const POR_LOTE = 150; // 3 escrituras por equipo; Firestore admite 500 por lote
+  const enLotes = async (lista, escribir) => {
+    for (let i = 0; i < lista.length; i += POR_LOTE) {
+      const batch = writeBatch(db);
+      lista.slice(i, i + POR_LOTE).forEach(x => escribir(batch, x));
+      await batch.commit();
+    }
+  };
+  const fotoBaja = (e) => ({ ...foto(e), fecha_baja: e.fecha_baja, motivo_baja: e.motivo_baja });
+  const deshacerLote = (fotos, refs, que) => async () => {
+    for (let i = 0; i < fotos.length; i += POR_LOTE) await conDeshacer(fotos.slice(i, i + POR_LOTE), refs.slice(i, i + POR_LOTE), que)();
+  };
+
+  const darDeBaja = async (lista, { motivo, fecha }) => {
+    const fechaTs = fechaATimestamp(fecha);
+    const refs = [];
+    await enLotes(lista, (batch, { item, puesto }) => {
+      batch.update(doc(db, EQUIPOS_PATH, item.id), {
+        ...(puesto ? salirDelPuesto(item, null) : {}), estado: 'De Baja', estadoDesde: now(), fecha_baja: fechaTs, motivo_baja: motivo,
+      });
+      equipoLog(batch, item.id, `Equipo dado de baja.${puesto ? ` Sale del puesto "${puesto.nombre}".` : ''}\nMotivo: ${motivo}`, { fechaBaja: fechaTs });
+      if (puesto) refs.push(puestoLog(batch, puesto.id, { tipo: 'cambio', equipoId: item.id, ...retiradoDe(item), descripcion: `Se retira ${etiquetaEquipo(item)}: dado de baja.\nMotivo: ${motivo}` }));
+    });
+    return deshacerLote(lista.map(x => fotoBaja(x.item)), refs, 'dar de baja.');
+  };
+
+  // ── Cambiar el estado de varios equipos a la vez ──
+  // Queda en la trazabilidad de cada uno, igual que al editarlo. No los saca de su puesto.
+  const cambiarEstado = async (items, estado, motivo = '') => {
+    const lista = items.filter(e => e.estado !== estado);
+    const motivoTxt = motivo.trim() ? `\nMotivo del cambio de estado: ${motivo.trim()}` : '';
+    await enLotes(lista, (batch, e) => {
+      const vuelve = e.estado === 'De Baja';
+      batch.update(doc(db, EQUIPOS_PATH, e.id), {
+        estado, estadoDesde: now(),
+        ...(estado === 'En Uso' && e.condicion === 'Nuevo' ? { condicion: 'Usado' } : {}),
+        ...(vuelve ? { fecha_baja: deleteField(), motivo_baja: deleteField() } : {}),
+      });
+      equipoLog(batch, e.id, `${vuelve ? 'Equipo reactivado tras una baja.' : 'Equipo modificado.'}${motivoTxt}`, { changes: [{ field: 'estado', from: e.estado ?? '', to: estado }] });
+    });
+    return deshacerLote(lista.map(fotoBaja), [], `cambiar el estado a ${estado}.`);
+  };
+
   // ── Reemplazar un equipo por otro ────────────
   // Equivale a "tachar" el componente viejo en la hoja de Excel y escribir el nuevo en su casilla.
   const reemplazarEquipo = async (puesto, viejo, nuevo, { estado, motivo }, origenNuevo = null) => {
@@ -399,7 +445,7 @@ const usePuestos = (db, user) => {
     });
   };
 
-  return { puestos, archivados, hayImportados, loading, archivarPuesto, reactivarPuesto, pasarAOtroPuesto, eliminarPuesto, savePuesto, asignarEquipo, retirarEquipo, reemplazarEquipo, trasladarEquipo, registrarEvento, registrarPreventivos, importarHojas };
+  return { puestos, archivados, hayImportados, loading, archivarPuesto, reactivarPuesto, pasarAOtroPuesto, eliminarPuesto, savePuesto, asignarEquipo, darDeBaja, cambiarEstado, retirarEquipo, reemplazarEquipo, trasladarEquipo, registrarEvento, registrarPreventivos, importarHojas };
 };
 
 // Historial en vivo de un puesto, más reciente primero.

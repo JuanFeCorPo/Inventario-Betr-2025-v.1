@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
-  alternarMes, eventosPorEquipo, fechaSugerida, filasCronograma, planPorDefecto, resumenCronograma,
+  alternarMes, eventosPorEquipo, fechaSugerida, filasCronograma, resumenCronograma,
 } from './cronograma';
+import { planPorDefecto } from './maintenance';
 
 const dia = (y, m, d) => new Date(y, m - 1, d, 12);
 const ts = (y, m, d) => ({ toDate: () => dia(y, m, d), toMillis: () => dia(y, m, d).getTime() });

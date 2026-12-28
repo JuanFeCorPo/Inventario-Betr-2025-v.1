@@ -9,10 +9,11 @@ import {
   MoreHorizontal, MoveRight, MoreVertical, FileSpreadsheet, FileText, Wrench, CheckCircle2,
   Archive, ArchiveRestore, ArrowRightLeft,
 } from 'lucide-react';
-import { EmptyState, StatusDot, ToastHost } from '../ui';
+import { EmptyState, StatusDot } from '../ui';
 import { CAMPOS_ESPECIFICACIONES } from '../../config/constants';
 import { formatFecha } from '../../utils/format';
 import { getMaintenanceInfo, proximoTrasRegistrar } from '../../utils/maintenance';
+import { MESES } from '../../utils/cronograma';
 import {
   CASILLAS, TIPOS_EVENTO, casillaEnFrase, equipoPrincipal, etiquetaEquipo, equiposPorCasilla, grupoDe, SIN_GRUPO, serialLimpio,
 } from '../../utils/puestos';
@@ -51,19 +52,20 @@ const TipoBadge = ({ tipo }) => {
 };
 
 // Menú ⋯ de un equipo: Trasladar, Reemplazar, Retirar.
-const AccionesEquipo = ({ equipo, onTrasladar, onReemplazar, onRetirar }) => {
+const AccionesEquipo = ({ equipo, onVerEquipo, onTrasladar, onReemplazar, onRetirar }) => {
   const { open, setOpen, ref, shown } = usePopover();
   const item = 'w-full flex items-center gap-2.5 px-3 py-2 min-h-11 raton:min-h-0 text-sm text-left text-brand-ink hover:bg-brand-bg transition-colors';
   const elegir = (fn) => () => { setOpen(false); fn(equipo); };
   return (
     <div ref={ref} className="relative flex-shrink-0 -mr-2 raton:-mr-1">
       <button type="button" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}
-        aria-label={`Acciones de ${equipo.nombre}`} title="Trasladar, reemplazar o retirar"
+        aria-label={`Acciones de ${equipo.nombre}`} title="Ver ficha, trasladar, reemplazar o retirar"
         className="w-11 h-11 raton:w-8 raton:h-8 flex items-center justify-center rounded-lg vidrio text-brand-slate hover:text-brand-ink transition">
         <MoreHorizontal size={16} />
       </button>
       {shown && (
         <div role="menu" className={`absolute right-0 top-12 raton:top-9 z-30 w-56 bg-white border border-brand-border rounded-xl shadow-xl shadow-brand-ink/10 py-1 ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
+          <button role="menuitem" type="button" className={item} onClick={elegir(e => onVerEquipo(e.id))}><FileText size={14} className="text-brand-slate" /> Ver ficha del equipo</button>
           <button role="menuitem" type="button" className={item} onClick={elegir(onTrasladar)}><MoveRight size={14} className="text-brand-slate" /> Trasladar a otro puesto</button>
           <button role="menuitem" type="button" className={item} onClick={elegir(onReemplazar)}><Repeat2 size={14} className="text-brand-slate" /> Reemplazar</button>
           <button role="menuitem" type="button" className={`${item} text-rose-700`} onClick={elegir(onRetirar)}><SalirIcon size={14} /> Retirar del puesto</button>
@@ -74,7 +76,7 @@ const AccionesEquipo = ({ equipo, onTrasladar, onReemplazar, onRetirar }) => {
 };
 
 // Una casilla del puesto (columna de COMPONENTES en la hoja).
-const Casilla = ({ casilla, equipos, sinCodigo, retirados, isAdmin, onAgregar, onTrasladar, onReemplazar, onRetirar }) => {
+const Casilla = ({ casilla, equipos, sinCodigo, retirados, isAdmin, onAgregar, onVerEquipo, onTrasladar, onReemplazar, onRetirar }) => {
   const Icon = iconoCasilla(casilla.key, equipos);
   const vacia = equipos.length === 0 && sinCodigo.length === 0;
   // La casilla principal dice lo que tiene: CPU, Portátil o los dos
@@ -107,7 +109,8 @@ const Casilla = ({ casilla, equipos, sinCodigo, retirados, isAdmin, onAgregar, o
           {equipos.map(e => (
             <li key={e.id} className="flex items-start gap-1.5">
               <div className="min-w-0 flex-1">
-                <p className="text-sm text-brand-ink leading-snug break-words">{e.nombre}</p>
+                <button type="button" onClick={() => onVerEquipo(e.id)} title="Ver ficha del equipo"
+                  className="block text-left text-sm text-brand-ink leading-snug break-words py-[13px] -my-[13px] raton:py-0 raton:my-0 rounded hover:underline underline-offset-2">{e.nombre}</button>
                 <p className="text-xs text-brand-gray">
                   <span className="font-mono text-brand-slate whitespace-nowrap">{e.numeroInventario || 'Sin Nº'}</span>
                   {serialLimpio(e.numeroSerial) ? <> · <span className="whitespace-nowrap">SN</span> <span className="font-mono [overflow-wrap:anywhere]">{serialLimpio(e.numeroSerial)}</span></> : null}
@@ -117,7 +120,7 @@ const Casilla = ({ casilla, equipos, sinCodigo, retirados, isAdmin, onAgregar, o
                 )}
                 {e.estado !== 'En Uso' && <span className="mt-0.5 inline-block"><StatusDot status={e.estado} /></span>}
               </div>
-              {isAdmin && <AccionesEquipo equipo={e} onTrasladar={onTrasladar} onReemplazar={onReemplazar} onRetirar={onRetirar} />}
+              {isAdmin && <AccionesEquipo equipo={e} onVerEquipo={onVerEquipo} onTrasladar={onTrasladar} onReemplazar={onReemplazar} onRetirar={onRetirar} />}
             </li>
           ))}
           {sinCodigo.map((t, i) => (
@@ -198,7 +201,7 @@ const ES_NOTA_DEL_SISTEMA = /^Puesto importado de la hoja de vida en Excel.$/;
 const plural = (n, s) => `${n} ${s}${n === 1 ? '' : 's'}`;
 const tituloMant = (d) => (d < 0 ? `Mantenimiento vencido hace ${plural(-d, 'día')}`
   : d === 0 ? 'El mantenimiento vence hoy' : `El mantenimiento vence en ${plural(d, 'día')}`);
-const tipoCorto = (e) => (e.categoria === 'Laptops' ? 'Portátil' : 'CPU');
+const tipoCorto = (e) => ({ Laptops: 'Portátil', CPU: 'CPU' }[e.categoria] ?? e.nombre);
 
 const FranjaMantenimiento = ({ equipos, isAdmin, onRegistrar }) => {
   const lista = equipos
@@ -244,7 +247,7 @@ const FranjaMantenimiento = ({ equipos, isAdmin, onRegistrar }) => {
               <p className="text-xs text-brand-slate mt-0.5">
                 {tipoCorto(e)} <span className="font-mono">{e.numeroInventario}</span>
                 {' · '}{e.ultimoMantenimiento ? `último ${formatFecha(info.ultimaFecha)}` : 'sin mantenimientos registrados'}
-                {' · '}cada {info.frecuenciaMeses} {info.frecuenciaMeses === 1 ? 'mes' : 'meses'}
+                {' · '}{info.programado ? `programado para ${MESES[info.proximaFecha.getMonth()].toLowerCase()} de ${info.proximaFecha.getFullYear()}` : `cada ${info.frecuenciaMeses} ${info.frecuenciaMeses === 1 ? 'mes' : 'meses'}`}
               </p>
             </div>
             {isAdmin && (
@@ -262,9 +265,9 @@ const FranjaMantenimiento = ({ equipos, isAdmin, onRegistrar }) => {
 
 // `onArchivado(puesto, mensaje, deshacer, mensajeAlDeshacer)`: la hoja se archivó y deja de ser
 // un puesto de la lista; la pantalla vuelve a la lista con un aviso que permite Deshacer.
-const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onBack, onEliminado, onArchivado }) => {
+const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onBack, volverA = 'Puestos', onVerEquipo, onEliminado, onArchivado }) => {
   const { historial, loading: loadingHist } = usePuestoHistorial(db, puesto.id);
-  const { toast, show: showToast, dismiss: dismissToast } = useToast();
+  const { show: showToast } = useToast();
   const principal = equipoPrincipal(equipos);
   const mant = principal ? getMaintenanceInfo(principal) : null;
   const grupo = grupoDe(puesto);
@@ -319,7 +322,6 @@ const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onB
   const crearDatos = () => datosHojaPuesto({ puesto, equipos, principal, historial, items });
   // Aviso con Deshacer para cambios de componentes
   const conDeshacer = (msg, deshacer) => showToast(msg, {
-    ms: 8000,
     action: deshacer && { label: 'Deshacer', onClick: async () => { try { await deshacer(); showToast('Cambio deshecho'); } catch { showToast('No se pudo deshacer. Revisa tu conexión.'); } } },
   });
 
@@ -388,7 +390,7 @@ const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onB
     <div className="animate-content-in">
       {/* Encabezado */}
       <header className="flex flex-wrap lg:flex-nowrap items-start gap-x-3 lg:gap-x-4 gap-y-3 mb-6">
-          <button onClick={onBack} aria-label="Volver a puestos" title="Volver a puestos"
+          <button onClick={onBack} aria-label={`Volver a ${volverA}`} title={`Volver a ${volverA}`}
             className="w-11 h-11 raton:w-10 raton:h-10 flex items-center justify-center vidrio rounded-xl transition text-brand-slate hover:text-brand-ink flex-shrink-0">
             <ArrowLeft size={18} />
           </button>
@@ -457,6 +459,7 @@ const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onB
               {CASILLAS.map(c => (
                 <Casilla key={c.key} casilla={c} equipos={porCasilla[c.key]} sinCodigo={sinCodigo[c.key]}
                   retirados={retirados.filter(r => r.casilla === c.key)} isAdmin={puedeEditar}
+                  onVerEquipo={onVerEquipo}
                   onAgregar={() => setPicker({ open: true, casilla: c.key, viejo: null })}
                   onTrasladar={setTraslado}
                   onReemplazar={(e) => setPicker({ open: true, casilla: c.key, viejo: e })}
@@ -572,7 +575,6 @@ const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onB
       <TrasladarModal isOpen={!!traslado} onClose={() => setTraslado(null)} equipo={traslado} origen={puesto}
         puestos={puestos} items={items} onConfirm={handleTrasladar} />
       <RetirarModal isOpen={!!retirar} onClose={() => setRetirar(null)} equipo={retirar} onConfirm={handleRetirar} />
-      <ToastHost toast={toast} onDismiss={dismissToast} />
     </div>
   );
 };

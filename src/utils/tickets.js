@@ -71,12 +71,14 @@ export const haceCuanto = (v, ahora = Date.now()) => {
 };
 
 // Valida lo que el colaborador escribe antes de enviar.
-export const validarTicket = ({ categoria, equipoId, descripcion }) => {
+// `deOtro`: lo escribe T.I. a nombre de otra persona.
+export const validarTicket = ({ categoria, equipoId, descripcion, persona, deOtro = false }) => {
   const errores = {};
+  if (deOtro && !persona) errores.persona = 'Elige quién lo pide.';
   if (!CATEGORIAS_TICKET[categoria]) errores.categoria = 'Elige qué tipo de problema es.';
   if (categoria === 'equipo' && !equipoId) errores.equipoId = 'Elige el equipo que falla.';
   const d = String(descripcion ?? '').trim();
-  if (d.length < 5) errores.descripcion = 'Cuéntanos qué pasa (al menos unas palabras).';
+  if (d.length < 5) errores.descripcion = deOtro ? 'Escribe qué pasa (al menos unas palabras).' : 'Cuéntanos qué pasa (al menos unas palabras).';
   if (d.length > 2000) errores.descripcion = 'Máximo 2000 caracteres.';
   return errores;
 };
@@ -106,6 +108,18 @@ export const lineaParaColaborador = (t, ahora = Date.now()) => {
 
 export const tieneRespuestaNueva = (t) => t?.vistoPorColaborador === false;
 
+// Qué fue lo nuevo. Tomar el ticket también es una novedad, pero no es una respuesta.
+export const novedadParaColaborador = (t) => {
+  if (t.estado === 'resuelto') return { titulo: 'T.I. resolvió tu ticket', etiqueta: 'Resuelto' };
+  const ultimo = (t.mensajes ?? []).at(-1);
+  // Responder guarda el mensaje y la fecha del ticket a la vez; tomarlo solo cambia la del ticket
+  const respondio = ultimo?.autor === 'ti' && Math.abs(ms(t.actualizado) - ms(ultimo.fecha)) < 5000;
+  if (respondio) return { titulo: 'T.I. te respondió', etiqueta: 'Respuesta nueva' };
+  if (t.estado === 'en_proceso') return { titulo: `${quienAtiende(t) || 'T.I.'} tomó tu ticket`, etiqueta: 'En proceso' };
+  if (t.registradoPor) return { titulo: 'T.I. registró un ticket a tu nombre', etiqueta: 'Nuevo' };
+  return { titulo: 'T.I. te respondió', etiqueta: 'Respuesta nueva' };
+};
+
 // Para el colaborador: primero lo que T.I. le respondió, luego lo abierto (lo más
 // reciente arriba) y al final lo resuelto.
 export const ordenarParaColaborador = (tickets) => [...tickets].sort((a, b) => {
@@ -120,8 +134,8 @@ export const ordenarParaColaborador = (tickets) => [...tickets].sort((a, b) => {
 // Identifica "una respuesta nueva": cambia cuando T.I. escribe otra vez o cambia el estado.
 export const firmaRespuesta = (t) => `${t.id}|${(t.mensajes ?? []).length}|${t.estado}`;
 
-// "(2) T.I. te respondió · BETR MEDIA TECH" en la pestaña; sin respuestas, el título normal.
-export const tituloPestana = (base, nuevas) => (nuevas > 0 ? `(${nuevas}) T.I. te respondió · ${base}` : base);
+// "(2) Novedades de T.I. · BETR MEDIA TECH" en la pestaña; sin novedades, el título normal.
+export const tituloPestana = (base, nuevas) => (nuevas > 0 ? `(${nuevas}) Novedades de T.I. · ${base}` : base);
 
 // Lado de T.I.: "(2) BETR MEDIA TECH" y la notificación de un ticket nuevo o de una respuesta.
 export const tituloPestanaTI = (base, pendientes) => (pendientes > 0 ? `(${pendientes}) ${base}` : base);
@@ -135,9 +149,34 @@ export const avisoParaTI = (t) => {
   const ultimo = (t.mensajes ?? []).at(-1);
   if (ultimo && ultimo.autor === 'colaborador') {
     const texto = String(ultimo.texto ?? '').replace(/\s+/g, ' ').trim();
-    return { titulo: `${quien} respondió`, cuerpo: `${tituloTicket(t)}${texto ? `: ${texto.slice(0, 100)}` : ''}`, urgente: t.urgencia === 'bloquea' };
+    return { titulo: ultimo.reapertura ? `${quien} reabrió su ticket` : `${quien} respondió`, cuerpo: `${tituloTicket(t)}${texto ? `: ${texto.slice(0, 100)}` : ''}`, urgente: t.urgencia === 'bloquea' };
   }
   return t.urgencia === 'bloquea'
     ? { titulo: `Urgente: ${quien} no puede trabajar`, cuerpo: tituloTicket(t), urgente: true }
     : { titulo: 'Nuevo ticket', cuerpo: `${quien} · ${tituloTicket(t)}`, urgente: false };
+};
+
+// ── Ticket a nombre de otra persona (lo registra T.I.) ──
+// A quién se le puede registrar: quienes ya entraron a la app (tienen `uid` y verán el ticket) y
+// las personas de los puestos que aún no han entrado (sin `uid`: el ticket queda solo para T.I.).
+// Devuelve [{ clave, uid, nombre, email, puestos }], por nombre.
+export const personasParaTicket = (usuarios, puestos) => {
+  const limpio = (s) => String(s ?? '').trim();
+  const m = new Map();
+  for (const u of usuarios) {
+    const email = limpio(u.email).toLowerCase();
+    if (u.active !== false && email) m.set(email, { clave: email, uid: u.id, nombre: limpio(u.nombre), email, puestos: [] });
+  }
+  for (const p of puestos) {
+    for (const x of p.personas ?? []) {
+      const email = limpio(x.correo).toLowerCase();
+      const nombre = limpio(x.nombre);
+      const clave = email || nombre.toLowerCase();
+      if (!clave) continue;
+      const persona = m.get(clave) ?? m.set(clave, { clave, uid: null, nombre, email, puestos: [] }).get(clave);
+      if (!persona.nombre) persona.nombre = nombre;
+      if (!persona.puestos.some(q => q.id === p.id)) persona.puestos.push(p);
+    }
+  }
+  return [...m.values()].sort((a, b) => (a.nombre || a.email).localeCompare(b.nombre || b.email, 'es'));
 };

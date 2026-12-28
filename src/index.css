@@ -13,6 +13,12 @@ body {
   letter-spacing: 0.01em;
 }
 
+/* Hasta tableta las pestañas van fijas abajo: lo que recibe el foco con Tab no queda detrás de ellas */
+@media (max-width: 1023px) { html { scroll-padding-bottom: 6rem; } }
+
+/* Con la barra de selección a la vista, el aviso sube para no taparle el botón */
+body:has([data-barra-seleccion]) [data-avisos] { transform: translateY(-4.25rem); }
+
 /* Cifras de ancho fijo en tablas (fechas, Nº, totales alinean en columna) */
 td, th { font-variant-numeric: tabular-nums; }
 

@@ -12,7 +12,9 @@ import { COMPANY_DOMAIN, accessForUnregistered, isCompanyEmail, isGoogleUser } f
 import LoginScreen        from './screens/LoginScreen';
 import ColaboradorScreen  from './screens/ColaboradorScreen';
 import StaffApp           from './screens/StaffApp';
-import { Spinner } from './components/ui';
+import { Avisos, Spinner } from './components/ui';
+import useFocoPerdido from './hooks/useFocoPerdido';
+import { olvidarBorradores } from './hooks/useSinGuardar';
 import ConfigErrorScreen  from './screens/ConfigErrorScreen';
 import PerfilErrorScreen  from './screens/PerfilErrorScreen';
 
@@ -49,6 +51,7 @@ function proveedorGoogle(correo) {
 }
 
 export default function App() {
+  useFocoPerdido();
   const [user,     setUser]     = useState(null);
   const [loading,  setLoading]  = useState(true);
   const [auth,     setAuth]     = useState(null);
@@ -207,7 +210,7 @@ export default function App() {
   // Envía el enlace para crear una contraseña nueva (lo gestiona Firebase Auth).
   const handleResetPassword = (email) => sendPasswordResetEmail(auth, email);
 
-  const handleLogout = () => signOut(auth);
+  const handleLogout = () => { olvidarBorradores(); return signOut(auth); };
 
   // El Administrador puede ponerse su nombre (las cuentas de correo y contraseña no lo traen)
   const handleGuardarNombre = async (nombre) => {
@@ -242,6 +245,7 @@ export default function App() {
   return (
     <>
       {screenEl}
+      <Avisos />
     </>
   );
 }

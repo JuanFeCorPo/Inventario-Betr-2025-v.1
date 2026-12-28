@@ -1,15 +1,14 @@
-import { useState, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Modal, Button, StatusBadge, NewBadge, FormActions, FormError, Spinner } from '../ui';
 import HistoryTimeline from '../HistoryTimeline';
 import { exportItemHistory } from '../../utils/excel';
 import useEquipoHistorial from '../../hooks/useEquipoHistorial';
-import { getMaintenanceInfo } from '../../utils/maintenance';
+import { getMaintenanceInfo, vaEnCronograma } from '../../utils/maintenance';
 import { formatFecha, diaDeTimestamp } from '../../utils/format';
 import { fieldClass } from '../ui/fieldClasses';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { CATEGORIAS_CON_ESPECIFICACIONES, CAMPOS_ESPECIFICACIONES, CATEGORIAS_CON_CARGADOR } from '../../config/constants';
 import { Edit, Archive, Trash2, StickyNote, Download, ClipboardPlus, Monitor, MoveRight } from 'lucide-react';
-import { CATEGORIAS_CON_MANTENIMIENTO } from '../../config/constants';
 import { entradasDeEquipo, datosHojaEquipo } from '../../utils/hojaDeVida';
 import { TIPOS_EVENTO, nombresPersonas } from '../../utils/puestos';
 import DescargarHoja from '../puestos/DescargarHoja';
@@ -49,6 +48,9 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
   // Hoja de vida F-MAN-03: lo que del historial va en el formato (más reciente arriba)
   const entradasHoja = useMemo(() => entradasDeEquipo(historial).reverse(), [historial]);
 
+  // Otro equipo, o cerrar: la nota a medio escribir no pasa de uno a otro
+  useEffect(() => { setNoteOpen(false); setNote(''); }, [item?.id, isOpen]);
+
   if (!item) return null;
 
   const maintenanceInfo = getMaintenanceInfo(item);
@@ -64,7 +66,7 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
 
   return (
     <>
-    <Modal isOpen={isOpen} onClose={onClose} title="Detalle del equipo" size="lg">
+    <Modal isOpen={isOpen} onClose={onClose} ruta sucio={noteOpen && !!note.trim()} title="Detalle del equipo" size="lg">
       <div className="space-y-5">
         {/* Encabezado */}
         <div className="flex items-start justify-between gap-3">
@@ -83,7 +85,7 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
           <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
             <Monitor size={18} className="text-brand-slate flex-shrink-0" aria-hidden="true" />
             <div className="min-w-0 flex-1 basis-[calc(100%-2.5rem)] sm:basis-40">
-              <p className="text-sm font-semibold text-brand-ink truncate">{puesto ? puesto.nombre : 'Sin puesto'}{puesto?.archivado ? ' (archivado)' : ''}</p>
+              <p className="text-sm font-semibold text-brand-ink line-clamp-2 break-words">{puesto ? puesto.nombre : 'Sin puesto'}{puesto?.archivado ? ' (archivado)' : ''}</p>
               <p className="text-xs text-brand-gray truncate">
                 {puesto ? nombresPersonas(puesto.personas) || 'Sin persona asignada' : 'No está en ningún puesto de trabajo'}
               </p>
@@ -251,7 +253,7 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
     </Modal>
     {onRegistrarEvento && (
       <EventoModal isOpen={eventoOpen} onClose={() => setEventoOpen(false)}
-        aviso={CATEGORIAS_CON_MANTENIMIENTO.includes(item.categoria) ? 'Un preventivo también actualiza su próximo mantenimiento.' : ''}
+        aviso={vaEnCronograma(item) ? 'Un preventivo también actualiza su próximo mantenimiento.' : ''}
         onConfirm={async (ev) => { await onRegistrarEvento(item, ev); setEventoOpen(false); }} />
     )}
     </>

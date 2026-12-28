@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────
-//  Buscador de toda la app ("/" o Ctrl+K): tickets abiertos, puestos (también
+//  Buscador de toda la app ("/" o Ctrl+K): tickets, puestos (también
 //  por persona) y equipos en una sola caja. Flechas para moverse, Enter abre.
 // ─────────────────────────────────────────────
 
@@ -53,7 +53,7 @@ const Panel = ({ datos, cargando, onElegir, onClose, onVerEquipos }) => {
               <div className="flex items-center justify-between px-4 pt-1.5 pb-1 text-xs text-brand-gray">
                 <span className="font-semibold text-brand-slate">{g.titulo}</span>
                 {g.total > g.resultados.length && (g.tipo === 'equipo'
-                  ? <button type="button" onClick={() => onVerEquipos(term)} className="py-1 font-medium text-brand-ember hover:underline underline-offset-2">Ver los {g.total} en el inventario</button>
+                  ? <button type="button" onClick={() => onVerEquipos(term)} className="py-1 min-h-11 raton:min-h-0 font-medium text-brand-ember hover:underline underline-offset-2">Ver los {g.total} en el inventario</button>
                   : <span className="tabular-nums">{g.resultados.length} de {g.total}</span>)}
               </div>
               {g.resultados.map(r => {
@@ -66,7 +66,7 @@ const Panel = ({ datos, cargando, onElegir, onClose, onVerEquipos }) => {
                     <Icon size={16} className="text-brand-slate flex-shrink-0" aria-hidden="true" />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium text-brand-ink leading-snug line-clamp-2 break-words">{r.titulo}</span>
-                      <span className="block text-xs text-brand-gray truncate">{r.detalle || 'Sin asignar'}{r.archivado ? ' · Archivado' : ''}</span>
+                      <span className="block text-xs text-brand-gray truncate">{r.detalle || 'Sin asignar'}{r.archivado ? ' · Archivado' : r.resuelto ? ' · Resuelto' : ''}</span>
                     </span>
                     <span className="flex flex-col items-end gap-0.5 flex-shrink-0">
                       {r.codigo && <span className="font-mono text-xs text-brand-slate">{r.codigo}</span>}

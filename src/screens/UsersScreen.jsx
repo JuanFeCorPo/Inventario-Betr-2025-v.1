@@ -7,7 +7,7 @@ import {
   Loader2, UserCheck, Search, ChevronDown,
   UserX, UserPlus, X, History, AlertTriangle, User
 } from 'lucide-react';
-import { Button, Modal, EmptyState, Field, FormActions, Spinner, ToastHost } from '../components/ui';
+import { Button, BotonCancelar, Modal, EmptyState, Field, FormActions, Spinner } from '../components/ui';
 import { fieldClass } from '../components/ui/fieldClasses';
 import { HistoryModal } from '../components/modals/OtherModals';
 import useAsyncAction from '../hooks/useAsyncAction';
@@ -96,7 +96,7 @@ const AddUserModal = ({ isOpen, onClose, onAdd }) => {
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Registrar cuenta con contraseña" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} sucio={!!(uid.trim() || email.trim())} title="Registrar cuenta con contraseña" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <p className="text-sm text-brand-slate">
           Solo para quien no usa Google de Betrmedia. Si la persona tiene correo @betrmedia.com, no la registres aquí: pídele que entre con Google y luego cambia su rol en la lista.
@@ -118,7 +118,7 @@ const AddUserModal = ({ isOpen, onClose, onAdd }) => {
           </select>
         </Field>
         <FormActions error={error}>
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
+          <BotonCancelar disabled={busy} />
           <Button variant="primary" type="submit" disabled={busy} className="flex items-center gap-2">
             {busy && <Spinner size="sm" tone="dark" />}
             {busy ? 'Registrando…' : 'Registrar'}
@@ -139,7 +139,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
   const [porConfirmar, setPorConfirmar] = useState(null); // a quién se le va a dar Administrador
   const [term, setTerm] = useState('');
   const [filtro, setFiltro] = useState('todos');
-  const { toast, show: showToast, dismiss: dismissToast } = useToast();
+  const { show: showToast } = useToast();
 
   useEffect(() => {
     if (!db) return;
@@ -358,7 +358,6 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
         </p>
       </div>
 
-      <ToastHost toast={toast} onDismiss={dismissToast} />
 
       <HistoryModal isOpen={!!historyUser} onClose={() => setHistoryUser(null)}
         item={historyUser ? { nombre: historyUser.nombre || historyUser.email, history: historyUser.history } : null} />

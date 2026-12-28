@@ -15,12 +15,14 @@ export const usePresence = (open, ms = 150) => {
 
 // Escape cierra solo lo que está más arriba (un modal sobre otro, un menú dentro de un modal).
 const escapeStack = [];
+// Para el Atrás del navegador (useNavegacion): cierra lo mismo que cerraría Escape
+export const cerrarLoDeArriba = () => escapeStack.at(-1)?.cb.current?.();
 export const useEscape = (active, onClose) => {
   const cb = useRef(onClose);
   cb.current = onClose;
   useEffect(() => {
     if (!active) return undefined;
-    const entry = {};
+    const entry = { cb };
     escapeStack.push(entry);
     const handler = (e) => {
       if (e.key === 'Escape' && escapeStack[escapeStack.length - 1] === entry) cb.current?.();
@@ -72,7 +74,8 @@ export const candidatosDeFoco = (el) => {
 };
 export const recordarOrigen = (panel, candidatos) => { if (panel) origenes.set(panel, candidatos); };
 export const devolverFoco = (candidatos) =>
-  candidatos.find(c => c.isConnected && !c.disabled && !c.closest('[data-state="closed"]'))?.focus();
+  // Si ya no queda ninguno (se eliminó la fila), al contenido: no al principio de la página
+  (candidatos.find(c => c.isConnected && !c.disabled && !c.closest('[data-state="closed"]')) ?? document.getElementById('contenido'))?.focus({ preventScroll: true });
 
 export const usePopover = () => {
   const [open, setOpen] = useState(false);
@@ -80,8 +83,12 @@ export const usePopover = () => {
   useEffect(() => {
     if (!open) return undefined;
     const handler = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    // Tab fuera del menú también lo cierra
+    const salir = (e) => { if (e.relatedTarget && ref.current && !ref.current.contains(e.relatedTarget)) setOpen(false); };
+    const caja = ref.current;
     document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    caja?.addEventListener('focusout', salir);
+    return () => { document.removeEventListener('mousedown', handler); caja?.removeEventListener('focusout', salir); };
   }, [open]);
   // Menús (role="menu"): flechas, Inicio y Fin recorren las opciones
   useEffect(() => {
@@ -89,7 +96,7 @@ export const usePopover = () => {
     const onKey = (e) => {
       const menu = ref.current?.querySelector('[role="menu"]');
       if (!menu || !ref.current.contains(document.activeElement) || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
-      const opciones = [...menu.querySelectorAll('[role="menuitem"]:not([disabled])')].filter(o => o.offsetParent);
+      const opciones = [...menu.querySelectorAll('[role^="menuitem"]:not([disabled])')].filter(o => o.offsetParent);
       const i = opciones.indexOf(document.activeElement);
       const n = opciones.length;
       const j = { ArrowDown: (i + 1) % n, ArrowUp: i < 0 ? n - 1 : (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key];

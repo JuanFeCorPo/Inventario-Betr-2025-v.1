@@ -28,6 +28,8 @@ export const buscarTodo = (term, { items = [], puestos = [], tickets = [] }, lim
   const exacto = plano(term).trim();
   const grupo = (tipo, titulo, todos) => ({ tipo, titulo, total: todos.length, resultados: todos.slice(0, limite) });
   const natural = (a, b) => a.titulo.localeCompare(b.titulo, 'es', { numeric: true });
+  // Un puesto cuyo nombre empieza por lo buscado va antes que otro que solo coincide por su equipo de trabajo
+  const rangoPuesto = (p) => { const n = plano(p.nombre); return n.startsWith(exacto) ? 0 : n.includes(exacto) ? 1 : coincide(term, [p.nombre]) ? 2 : 3; };
   const equipos = items
     .filter(i => coincide(term, camposEquipo(i, porId.get(i.puestoId))))
     .map(i => ({
@@ -38,10 +40,11 @@ export const buscarTodo = (term, { items = [], puestos = [], tickets = [] }, lim
     }))
     .sort((a, b) => a.rango - b.rango || natural(a, b));
   return [
-    grupo('ticket', 'Tickets abiertos', ordenarTickets(tickets.filter(t => coincide(term, camposTicket(t))))
-      .map(t => ({ id: t.id, titulo: tituloTicket(t), detalle: [t.creadoPor?.nombre, t.puestoNombre].filter(Boolean).join(' · '), codigo: t.codigo }))),
+    grupo('ticket', 'Tickets', ordenarTickets(tickets.filter(t => coincide(term, camposTicket(t))))
+      .map(t => ({ id: t.id, titulo: tituloTicket(t), detalle: [t.creadoPor?.nombre, t.puestoNombre].filter(Boolean).join(' · '), codigo: t.codigo, resuelto: t.estado === 'resuelto' }))),
     grupo('puesto', 'Puestos', puestos.filter(p => coincide(term, camposPuesto(p)))
-      .map(p => ({ id: p.id, titulo: p.nombre, detalle: nombresPersonas(p.personas) || 'Sin persona asignada', archivado: !!p.archivado })).sort(natural)),
+      .map(p => ({ id: p.id, titulo: p.nombre, detalle: nombresPersonas(p.personas) || 'Sin persona asignada', archivado: !!p.archivado, rango: rangoPuesto(p) }))
+      .sort((a, b) => a.rango - b.rango || natural(a, b))),
     grupo('equipo', 'Equipos', equipos),
   ].filter(g => g.total > 0);
 };

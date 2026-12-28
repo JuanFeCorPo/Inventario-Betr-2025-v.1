@@ -5,7 +5,7 @@
 //  atención. La barra es oscura (tinta de marca) con botones translúcidos.
 // ─────────────────────────────────────────────
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Home, MessageSquareWarning, Monitor, Wrench, LogOut, Users, ChevronDown, ShieldCheck, Eye, PencilLine, BellRing, Search } from 'lucide-react';
 import { LOGO_URL } from '../../config/constants';
 import { usePopover } from '../../hooks/usePopover';
@@ -133,8 +133,9 @@ const MenuUsuario = ({ user, onUsers, enUsuarios, onLogout, onGuardarNombre, avi
 };
 
 // `avisos`: { permiso, pedirPermiso } de useAvisosRespuesta; el botón sale mientras la persona no haya decidido.
-const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen, avisos, children }) => {
+const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen, avisos, datosBusqueda, onAbrirBuscador, children }) => {
   const [buscando, setBuscando] = useState(false);
+  const abrirBuscador = useCallback(() => { onAbrirBuscador(); setBuscando(true); }, [onAbrirBuscador]);
   // "/" o Ctrl+K abren el buscador desde cualquier pantalla (no mientras se escribe ni sobre un modal)
   useEffect(() => {
     const onKey = (e) => {
@@ -143,11 +144,11 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
         && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.target.isContentEditable;
       if ((!ctrlK && !barra) || document.querySelector('.modal-overlay[data-state="open"]')) return;
       e.preventDefault();
-      setBuscando(true);
+      abrirBuscador();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, []);
+  }, [abrirBuscador]);
   const elegir = (r) => {
     setBuscando(false);
     if (r.tipo === 'ticket') onNavigate('solicitudes', { ticketId: r.id });
@@ -160,13 +161,13 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
   const conteo = (p) => (p.conteo ? resumen.conteos[p.conteo] ?? 0 : 0);
   const irAlAviso = (alerta) => {
     if (alerta.id !== 'solicitudes-pendientes') resumen.dismissAlert(alerta.id);
-    if (alerta.navigateTo) onNavigate(alerta.navigateTo);
+    if (alerta.navigateTo) onNavigate(alerta.navigateTo, alerta.navigateTo === 'maintenance' ? { ver: 'urgencia' } : {});
     else onNavigate('dashboard', { filtro: { categoria: alerta.filterCategory ?? 'Todos', estado: alerta.filterStatus ?? 'Todos' } });
   };
 
   return (
     <div className="min-h-screen bg-brand-bg pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">
-      <a href="#contenido" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:bg-white focus:px-3 focus:py-2 focus:rounded-lg focus:shadow-card">
+      <a href="#contenido" onClick={(e) => { e.preventDefault(); document.getElementById('contenido')?.focus(); }} className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:bg-white focus:px-3 focus:py-2 focus:rounded-lg focus:shadow-card">
         Saltar al contenido
       </a>
       <header className="relative z-30 bg-nav-tech text-white shadow-[0_8px_24px_rgba(21,33,42,0.18)]">
@@ -200,7 +201,7 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
 
           <div className="ml-auto flex items-center gap-2 flex-shrink-0">
             {actual !== 'dashboard' && (
-              <button type="button" onClick={() => setBuscando(true)} aria-label="Buscar en todo" title="Buscar en todo ( / o Ctrl+K )"
+              <button type="button" onClick={abrirBuscador} aria-label="Buscar en todo" title="Buscar en todo ( / o Ctrl+K )"
                 className={`h-11 w-11 flex items-center justify-center rounded-xl transition ${VIDRIO}`}>
                 <Search size={16} aria-hidden="true" />
               </button>
@@ -224,7 +225,7 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
               <h1 className="text-base sm:text-lg font-semibold leading-tight">
                 Bienvenido a <span className="tracking-wide whitespace-nowrap">BETR MEDIA TECH</span>
               </h1>
-              <button type="button" onClick={() => setBuscando(true)}
+              <button type="button" onClick={abrirBuscador}
                 className={`w-full md:w-[420px] h-11 px-3.5 flex items-center gap-2.5 rounded-xl text-sm text-left transition ${VIDRIO}`}>
                 <Search size={16} className="text-brand-amber flex-shrink-0" aria-hidden="true" />
                 <span className="flex-1 truncate">Buscar equipo, persona o ticket</span>
@@ -235,8 +236,8 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
         )}
       </header>
 
-      <div id="contenido">{children}</div>
-      <BuscadorGlobal isOpen={buscando} onClose={() => setBuscando(false)} datos={resumen.datos} cargando={resumen.cargandoItems}
+      <div id="contenido" tabIndex={-1} className="outline-none">{children}</div>
+      <BuscadorGlobal isOpen={buscando} onClose={() => setBuscando(false)} datos={datosBusqueda} cargando={resumen.cargandoItems}
         onElegir={elegir} onVerEquipos={verEquipos} />
 
       {/* Celular y tableta: pestañas abajo, al alcance del pulgar */}

@@ -27,6 +27,27 @@ const escribirAdjuntos = (db, batch, ticketId, archivos = []) => archivos.map((a
   return { id: a.id, nombre: a.nombre, tipo: a.tipo, tamano: a.tamano, partes: partes.length };
 });
 
+// Escribe un ticket nuevo con sus archivos en un solo lote: se guarda todo o nada.
+const escribirTicket = async (db, { persona, categoria, puesto, equipo, descripcion, urgencia, archivos = [] }, extra = {}) => {
+  const codigo = codigoTicket();
+  const b = writeBatch(db);
+  const ref = doc(collection(db, TICKETS_PATH));
+  const fichas = escribirAdjuntos(db, b, ref.id, archivos);
+  b.set(ref, {
+    codigo, creadoPor: persona, categoria, urgencia,
+    puestoId: puesto?.id ?? null, puestoNombre: puesto?.nombre ?? '',
+    equipoId: equipo?.id ?? null, equipoNombre: equipo?.nombre ?? '', equipoCodigo: equipo?.numeroInventario ?? '',
+    descripcion: descripcion.trim(),
+    // Hora del servidor: las reglas verifican que no se pueda inventar
+    estado: 'recibido', creadoAt: serverTimestamp(), actualizado: serverTimestamp(),
+    mensajes: [], vistoPorTI: false, vistoPorColaborador: true,
+    ...(fichas.length ? { adjuntos: fichas } : {}),
+    ...extra,
+  });
+  await b.commit();
+  return { id: ref.id, codigo };
+};
+
 // Lee un adjunto y lo devuelve como Blob (para mostrarlo o descargarlo).
 export const leerAdjunto = async (db, ticketId, adj) => {
   const snaps = await Promise.all(Array.from({ length: adj.partes }, (_, i) => getDoc(doc(db, TICKETS_PATH, ticketId, 'partes', `${adj.id}_${i}`))));
@@ -73,6 +94,20 @@ export const useTicketsTI = (db, user) => {
     await b.commit();
   };
 
+  // El equipo de un ticket ya tomado se va a mantenimiento.
+  const aMantenimiento = async (t) => {
+    const b = writeBatch(db);
+    b.update(ref(t), { equipoEnMantenimiento: true });
+    b.update(doc(db, EQUIPOS_PATH, t.equipoId), { estado: 'En Mantenimiento', estadoDesde: now() });
+    equipoLog(b, t.equipoId, `En mantenimiento por el ticket ${t.codigo} (${t.creadoPor?.nombre ?? ''}).`);
+    await b.commit();
+  };
+
+  // Ticket a nombre de otra persona (lo pidió por chat o en persona). `tomar`: queda en proceso de una vez.
+  const crearPor = (persona, datos, tomarlo) => escribirTicket(db, {
+    ...datos, persona: { uid: persona.uid ?? null, email: persona.email ?? '', nombre: persona.nombre ?? '' },
+  }, { registradoPor: yo(), vistoPorTI: true, vistoPorColaborador: false, ...(tomarlo ? { estado: 'en_proceso', tomadoPor: yo() } : {}) });
+
   const responder = async (t, texto, archivos = []) => {
     const b = writeBatch(db);
     const fichas = escribirAdjuntos(db, b, t.id, archivos);
@@ -83,17 +118,20 @@ export const useTicketsTI = (db, user) => {
   // Resolver: cierra la solicitud y (si se pide) la registra en la hoja de vida del puesto.
   const resolver = async (t, { solucion, registrarEnHoja = true, estadoEquipo = 'En Uso' }) => {
     const sol = solucion.trim();
+    const enHoja = registrarEnHoja && !!t.puestoId;
+    // Reabierto: el reporte ya está en la hoja, solo se agrega el arreglo nuevo
+    const yaReportado = t.enHoja ?? !!t.resueltoAt;
     const b = writeBatch(db);
     b.update(ref(t), {
-      estado: 'resuelto', solucion: sol, resueltoAt: now(), resueltoPor: yo(), actualizado: now(),
+      estado: 'resuelto', solucion: sol, resueltoAt: now(), resueltoPor: yo(), tomadoPor: t.tomadoPor || yo(), actualizado: now(), enHoja: enHoja || !!t.enHoja,
       vistoPorTI: true, vistoPorColaborador: false, equipoEnMantenimiento: false,
       mensajes: arrayUnion({ ...mensaje(sol), resolucion: true }),
     });
-    if (registrarEnHoja && t.puestoId) {
+    if (enHoja) {
       const log = (entry) => b.set(doc(collection(db, PUESTOS_PATH, t.puestoId, HISTORIAL)), {
         responsable: yo(), ...entry, ticketId: t.id, timestamp: now(), user: user.email,
       });
-      log({ tipo: 'novedad', fecha: t.creadoAt ?? now(), descripcion: `${tituloTicket(t)}: ${t.descripcion} (ticket ${t.codigo})`, reporta: t.creadoPor?.nombre || t.creadoPor?.email || '' });
+      if (!yaReportado) log({ tipo: 'novedad', fecha: t.creadoAt ?? now(), descripcion: `${tituloTicket(t)}: ${t.descripcion} (ticket ${t.codigo})`, reporta: t.creadoPor?.nombre || t.creadoPor?.email || '' });
       log({ tipo: 'correctivo', fecha: now(), descripcion: sol, ...(t.equipoId ? { equipoId: t.equipoId } : {}) });
     }
     if (t.equipoId) {
@@ -107,13 +145,23 @@ export const useTicketsTI = (db, user) => {
   const reabrir = async (t, texto = '') => {
     const b = writeBatch(db);
     b.update(ref(t), {
-      estado: 'en_proceso', actualizado: now(), vistoPorColaborador: false,
+      estado: 'en_proceso', tomadoPor: t.tomadoPor || yo(), actualizado: now(), vistoPorColaborador: false,
       ...(texto.trim() ? { mensajes: arrayUnion(mensaje(texto)) } : {}),
     });
     await b.commit();
   };
 
-  return { tickets, loading, marcarVisto, tomar, responder, resolver, reabrir };
+  return { tickets, loading, marcarVisto, tomar, aMantenimiento, crearPor, responder, resolver, reabrir };
+};
+
+// Todos los tickets, también los resueltos (buscador global): se leen al usarlo por primera vez.
+export const useTicketsTodos = (db, activo) => {
+  const [tickets, setTickets] = useState(null);
+  useEffect(() => {
+    if (!db || !activo) return undefined;
+    return onSnapshot(collection(db, TICKETS_PATH), snap => setTickets(conId(snap)), () => setTickets(null));
+  }, [db, activo]);
+  return tickets;
 };
 
 // Los tickets abiertos, para los conteos y avisos del encabezado. `loading` evita tomar la
@@ -170,34 +218,16 @@ export const useMisTickets = (db, user) => {
       () => setLoading(false));
   }, [db, user?.uid]);
 
-  const crear = async ({ categoria, puesto, equipo, descripcion, urgencia, archivos = [] }) => {
-    const codigo = codigoTicket();
-    // Un solo lote: el ticket y los pedazos de sus archivos se guardan juntos o no se guarda nada
-    const b = writeBatch(db);
-    const ticketRef = doc(collection(db, TICKETS_PATH));
-    const fichas = escribirAdjuntos(db, b, ticketRef.id, archivos);
-    b.set(ticketRef, {
-      codigo,
-      creadoPor: { uid: user.uid, email: (user.email ?? '').toLowerCase(), nombre: user.nombre || user.displayName || '' },
-      categoria, urgencia,
-      puestoId: puesto?.id ?? null, puestoNombre: puesto?.nombre ?? '',
-      equipoId: equipo?.id ?? null, equipoNombre: equipo?.nombre ?? '', equipoCodigo: equipo?.numeroInventario ?? '',
-      descripcion: descripcion.trim(),
-      // Hora del servidor: las reglas verifican que no se pueda inventar
-      estado: 'recibido', creadoAt: serverTimestamp(), actualizado: serverTimestamp(),
-      mensajes: [], vistoPorTI: false, vistoPorColaborador: true,
-      ...(fichas.length ? { adjuntos: fichas } : {}),
-    });
-    await b.commit();
-    return codigo;
-  };
+  const yo = { uid: user?.uid, email: (user?.email ?? '').toLowerCase(), nombre: user?.nombre || user?.displayName || '' };
+  const crear = async (datos) => (await escribirTicket(db, { ...datos, persona: yo })).codigo;
 
-  const comentar = async (t, texto, archivos = []) => {
+  // `reabrir`: el problema volvió. El ticket regresa a la cola de T.I. con lo que la persona cuenta.
+  const comentar = async (t, texto, archivos = [], { reabrir = false } = {}) => {
     const b = writeBatch(db);
     const fichas = escribirAdjuntos(db, b, t.id, archivos);
     b.update(doc(db, TICKETS_PATH, t.id), {
-      mensajes: arrayUnion({ autor: 'colaborador', nombre: user.nombre || user.email, texto: texto.trim(), fecha: Timestamp.now(), ...(fichas.length ? { adjuntos: fichas } : {}) }),
-      actualizado: Timestamp.now(), vistoPorTI: false, vistoPorColaborador: true,
+      mensajes: arrayUnion({ autor: 'colaborador', nombre: user.nombre || user.email, texto: texto.trim(), fecha: Timestamp.now(), ...(reabrir ? { reapertura: true } : {}), ...(fichas.length ? { adjuntos: fichas } : {}) }),
+      actualizado: Timestamp.now(), vistoPorTI: false, vistoPorColaborador: true, ...(reabrir ? { estado: 'recibido' } : {}),
     });
     await b.commit();
   };

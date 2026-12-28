@@ -151,7 +151,7 @@ const HoyBand = ({ db, user, items, loading, onNavigate, onAviso }) => {
               return (
                 <Fila key={p.id} onClick={() => onNavigate('puestos', { puestoId: p.id })} label={`${p.nombre}: ${m.txt}. Abrir hoja de vida`}>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-brand-ink truncate">{p.nombre}</span>
+                    <span className="block text-sm font-medium text-brand-ink leading-snug line-clamp-2 break-words">{p.nombre}</span>
                     <span className={`block text-xs truncate ${m.cls}`}>{m.txt}</span>
                   </span>
                   <ChevronRight size={15} className="text-brand-gray flex-shrink-0" aria-hidden="true" />
@@ -164,15 +164,15 @@ const HoyBand = ({ db, user, items, loading, onNavigate, onAviso }) => {
 
       <Bloque id="hoy-mantenimientos" titulo="Mantenimientos vencidos" icon={Wrench} total={totalVencidos}
         detalle={loading ? 'Cargando…' : totalVencidos === 0 ? 'Al día' : detalleVencidos(vencidos)}
-        accion="Ver mantenimientos" onAccion={() => onNavigate('maintenance')}>
+        accion="Ver mantenimientos" onAccion={() => onNavigate('maintenance', { ver: 'urgencia' })}>
         {loading ? <Cargando /> : totalVencidos === 0 ? <Calma texto="Ningún mantenimiento vencido." /> : (
           <ul className="divide-y divide-brand-border border-t border-brand-border">
             {vencidos.slice(0, 3).map(g => (
-              <Fila key={g.clave} onClick={() => (g.puesto ? onNavigate('puestos', { puestoId: g.puesto.id }) : onNavigate('maintenance'))}
+              <Fila key={g.clave} onClick={() => (g.puesto ? onNavigate('puestos', { puestoId: g.puesto.id }) : onNavigate('maintenance', { ver: 'urgencia' }))}
                 label={`${g.clave}: ${g.equipos.length} vencido${g.equipos.length === 1 ? '' : 's'}, el más antiguo hace ${g.dias} días (${g.equipos.map(e => e.numeroInventario || e.nombre).join(', ')}). ${g.puesto ? 'Abrir hoja de vida' : 'Ver mantenimientos'}`}>
                 <span className="w-2 h-2 rounded-full bg-rose-600 flex-shrink-0" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium text-brand-ink truncate">{g.clave}</span>
+                  <span className="block text-sm font-medium text-brand-ink leading-snug line-clamp-2 break-words">{g.clave}</span>
                   <span className="block text-xs text-brand-gray truncate">{g.equipos.map(e => e.numeroInventario || e.nombre).join(', ')}</span>
                 </span>
                 <span className="text-xs text-brand-slate tabular-nums whitespace-nowrap">hace {g.dias} d</span>

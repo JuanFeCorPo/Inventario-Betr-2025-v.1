@@ -33,3 +33,10 @@ describe('buscarTodo', () => {
     expect(buscarTodo('bm-1', { items: [{ id: 'a', nombre: 'A', numeroInventario: 'BM-10' }, { id: 'b', nombre: 'Z', numeroInventario: 'BM-1' }] })[0].resultados[0].id).toBe('b');
   });
 });
+
+describe('orden de los puestos', () => {
+  it('primero el que se llama así, luego los que coinciden por su equipo de trabajo', () => {
+    const puestos = [{ id: 'a', nombre: 'Analista #1', grupo: 'Diseño' }, { id: 'b', nombre: 'Diseño #2', grupo: 'Diseño' }];
+    expect(buscarTodo('diseño', { puestos })[0].resultados.map(r => r.id)).toEqual(['b', 'a']);
+  });
+});

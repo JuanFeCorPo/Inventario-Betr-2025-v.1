@@ -1,20 +1,26 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Archive, AlertTriangle } from 'lucide-react';
-import { Modal, Button, StatusBadge, Spinner, Field, FormActions } from '../ui';
+import { Modal, Button, BotonCancelar, StatusBadge, Spinner, Field, FormActions } from '../ui';
 import { fieldClass } from '../ui/fieldClasses';
 import HistoryTimeline from '../HistoryTimeline';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { hoyLocal } from '../../utils/format';
+import { ESTADOS } from '../../config/constants';
 
 // Los formularios de este archivo siguen una sola anatomía: <form> (Enter envía),
 // campos con etiqueta, validación propia con mensaje junto al campo, acción
 // bloqueada mientras trabaja y el error de la acción visible dentro del modal.
 
-export const DeactivateModal = ({ isOpen, onClose, onDeactivate }) => {
+export const DeactivateModal = ({ isOpen, onClose, onDeactivate, item, puesto = null }) => {
   const [reason, setReason] = useState('');
   const [fecha, setFecha]   = useState('');
   const [errors, setErrors] = useState({});
   const { busy, error, run, reset } = useAsyncAction();
+
+  // Se conserva al cerrar, para que la salida animada tenga contenido
+  const ultimo = useRef({});
+  if (isOpen && item) ultimo.current = { item, puesto };
+  const ver = ultimo.current;
 
   useEffect(() => {
     if (isOpen) { setReason(''); setFecha(hoyLocal()); setErrors({}); reset(); }
@@ -32,8 +38,13 @@ export const DeactivateModal = ({ isOpen, onClose, onDeactivate }) => {
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Dar de baja equipo" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} sucio={!!reason.trim()} title="Dar de baja equipo" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <div className="rounded-xl border border-brand-border bg-brand-bg/60 px-3.5 py-3">
+          <p className="text-sm font-semibold text-brand-ink break-words">{ver.item?.nombre}</p>
+          <p className="text-xs text-brand-slate font-mono">{ver.item?.numeroInventario}</p>
+          {ver.puesto && <p className="text-xs text-brand-slate mt-1.5">Sale de <b className="font-semibold text-brand-ink">{ver.puesto.nombre}</b> y queda anotado en su hoja de vida.</p>}
+        </div>
         <Field label="Motivo de la baja" required error={errors.reason}>
           <textarea value={reason} onChange={e => { setReason(e.target.value); setErrors(p => ({ ...p, reason: '' })); }}
             placeholder="Ej: pantalla rota, equipo obsoleto…" autoFocus aria-required="true"
@@ -44,7 +55,7 @@ export const DeactivateModal = ({ isOpen, onClose, onDeactivate }) => {
             aria-required="true" aria-invalid={!!errors.fecha} className={fieldClass} />
         </Field>
         <FormActions error={error}>
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
+          <BotonCancelar disabled={busy} />
           <Button variant="warning" type="submit" disabled={busy} className="flex items-center gap-2">
             {busy && <Spinner size="sm" tone="dark" />}
             {busy ? 'Guardando…' : 'Confirmar baja'}
@@ -91,7 +102,7 @@ export const DuplicateWarningModal = ({ isOpen, onClose, onConfirm, conflicts = 
             <Archive size={15} className="text-brand-gray flex-shrink-0 mt-0.5" />
             <p className="text-xs text-brand-slate">
               Ese equipo está <span className="font-semibold text-brand-ink">dado de baja</span>, por eso no
-              aparece al buscarlo con el filtro en “Activos”. Cambia el estado a “Todos” para encontrarlo y corregirlo.
+              sale con el estado en “Activos”. Búscalo arriba, en el buscador de toda la app.
             </p>
           </div>
         )}
@@ -137,7 +148,7 @@ export const DeleteConfirmModal = ({ isOpen, onClose, onConfirm, itemName }) => 
             placeholder="Nombre del equipo" autoFocus autoComplete="off" className={fieldClass} />
         </Field>
         <FormActions error={error}>
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
+          <BotonCancelar disabled={busy} />
           <Button variant="danger" type="submit" disabled={!matches || busy} className="flex items-center gap-2">
             {busy && <Spinner size="sm" tone="light" />}
             {busy ? 'Eliminando…' : 'Sí, eliminar'}
@@ -148,13 +159,76 @@ export const DeleteConfirmModal = ({ isOpen, onClose, onConfirm, itemName }) => 
   );
 };
 
-// ── Confirmar descartar un formulario con cambios sin guardar ──
-export const DiscardChangesModal = ({ isOpen, onClose, onConfirm }) => (
-  <Modal isOpen={isOpen} onClose={onClose} title="¿Descartar los cambios?" size="sm">
-    <p className="text-brand-slate text-sm">Lo que escribiste en este formulario no se ha guardado.</p>
-    <FormActions>
-      <Button variant="secondary" onClick={onClose}>Seguir editando</Button>
-      <Button variant="danger" onClick={onConfirm}>Descartar</Button>
-    </FormActions>
-  </Modal>
-);
+// ── Cambiar el estado de varios equipos a la vez ──
+// `lista`: [{ item, puesto }]. Con "De Baja" pide motivo y fecha, y los saca de sus puestos.
+export const CambiarEstadoModal = ({ isOpen, onClose, lista = [], onConfirm }) => {
+  const [estado, setEstado] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [fecha, setFecha] = useState('');
+  const [errors, setErrors] = useState({});
+  const { busy, error, run, reset } = useAsyncAction();
+  useEffect(() => { if (isOpen) { setEstado(''); setMotivo(''); setFecha(hoyLocal()); setErrors({}); reset(); } }, [isOpen, reset]);
+
+  const baja = estado === 'De Baja';
+  const enPuesto = lista.filter(x => x.puesto).length;
+  const iguales = estado ? lista.filter(x => x.item.estado === estado).length : 0;
+  const n = lista.length - iguales;
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    const next = {};
+    if (!estado) next.estado = 'Elige el estado.';
+    if (baja && !motivo.trim()) next.motivo = 'Escribe el motivo de la baja.';
+    if (baja && !fecha) next.fecha = 'Elige la fecha de la baja.';
+    else if (baja && fecha > hoyLocal()) next.fecha = 'La fecha no puede ser futura.';
+    setErrors(next);
+    if (Object.keys(next).length || n === 0) return;
+    run(() => onConfirm({ estado, motivo: motivo.trim(), fecha }), 'No se pudo cambiar el estado. Revisa tu conexión e inténtalo de nuevo.');
+  };
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} sucio={!!motivo.trim()} title={`Cambiar el estado de ${lista.length} equipo${lista.length === 1 ? '' : 's'}`} size="sm">
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <ul aria-label="Equipos elegidos" className="max-h-36 overflow-y-auto rounded-xl border border-brand-border bg-brand-bg/60 divide-y divide-brand-border">
+          {lista.map(({ item }) => (
+            <li key={item.id} className="flex items-baseline justify-between gap-3 px-3.5 py-2">
+              <span className="text-sm font-medium text-brand-ink line-clamp-2 break-words min-w-0">{item.nombre}</span>
+              <span className="text-xs font-mono text-brand-slate whitespace-nowrap">{item.numeroInventario}</span>
+            </li>
+          ))}
+        </ul>
+        <Field label="Pasan a" required error={errors.estado}>
+          <select value={estado} onChange={e => { setEstado(e.target.value); setErrors({}); }} autoFocus aria-required="true" aria-invalid={!!errors.estado} className={fieldClass}>
+            <option value="" disabled>Elige el estado</option>
+            {[...ESTADOS, 'De Baja'].map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </Field>
+        {estado && (iguales > 0 || enPuesto > 0) && (
+          <p className="text-xs text-brand-slate bg-brand-bg rounded-lg px-3 py-2">
+            {iguales > 0 && <>{iguales === lista.length ? 'Todos ya están' : `${iguales} ya ${iguales === 1 ? 'está' : 'están'}`} en ese estado. </>}
+            {enPuesto > 0 && (baja
+              ? <>{enPuesto} {enPuesto === 1 ? 'sale' : 'salen'} de su puesto y queda anotado en la hoja de vida.</>
+              : <>{enPuesto} {enPuesto === 1 ? 'está en un puesto y sigue' : 'están en un puesto y siguen'} ahí.</>)}
+          </p>
+        )}
+        {baja && (
+          <Field label="Fecha de la baja" required error={errors.fecha}>
+            <input type="date" value={fecha} max={hoyLocal()} onChange={e => { setFecha(e.target.value); setErrors(p => ({ ...p, fecha: '' })); }}
+              aria-required="true" aria-invalid={!!errors.fecha} className={fieldClass} />
+          </Field>
+        )}
+        <Field label={baja ? 'Motivo de la baja' : 'Motivo (opcional)'} required={baja} error={errors.motivo}>
+          <textarea value={motivo} onChange={e => { setMotivo(e.target.value); setErrors(p => ({ ...p, motivo: '' })); }} aria-invalid={!!errors.motivo}
+            placeholder={baja ? 'Ej: equipos obsoletos…' : 'Ej: vuelven de reparación'} className={`${fieldClass} h-20 resize-none`} />
+        </Field>
+        <FormActions error={error}>
+          <BotonCancelar disabled={busy} />
+          <Button variant="primary" type="submit" disabled={busy || (!!estado && n === 0)} className="flex items-center gap-2">
+            {busy && <Spinner size="sm" tone="dark" />}
+            {busy ? 'Guardando…' : baja ? `Dar de baja ${n}` : estado ? `Cambiar ${n}` : 'Cambiar estado'}
+          </Button>
+        </FormActions>
+      </form>
+    </Modal>
+  );
+};

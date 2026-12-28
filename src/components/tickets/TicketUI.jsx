@@ -1,10 +1,10 @@
 // Piezas compartidas de las solicitudes: estado, conversación y campo para escribir.
-import { useState } from 'react';
 import { Send, CheckCircle2 } from 'lucide-react';
 import { Spinner } from '../ui';
 import { fieldClass } from '../ui/fieldClasses';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useAdjuntos from '../../hooks/useAdjuntos';
+import { useBorrador } from '../../hooks/useSinGuardar';
 import { SelectorAdjuntos, AdjuntosDelMensaje } from './AdjuntosUI';
 import { ESTADOS_TICKET, haceCuanto } from '../../utils/tickets';
 import { formatFechaHora } from '../../utils/format';
@@ -41,12 +41,13 @@ export const Conversacion = ({ ticket, yo, cargarAdjunto }) => {
 };
 
 // Campo para responder (Enter + Ctrl/Cmd envía), con archivos adjuntos opcionales.
-// `onEnviar(texto, archivos)`: se puede enviar solo un archivo, sin texto.
-export const CampoMensaje = ({ onEnviar, placeholder = 'Escribe un mensaje…', disabled = false }) => {
-  const [texto, setTexto] = useState('');
+// `onEnviar(texto, archivos)`: se puede enviar solo un archivo, sin texto (salvo `exigeTexto`).
+// `borrador`: clave del ticket. Lo escrito se conserva por ticket; va con key={borrador}.
+export const CampoMensaje = ({ onEnviar, borrador = null, placeholder = 'Escribe un mensaje…', disabled = false, exigeTexto = false, autoFocus = false }) => {
+  const [texto, setTexto] = useBorrador(borrador && `${borrador}:texto`, '');
   const { busy, error, run } = useAsyncAction();
-  const adj = useAdjuntos();
-  const hayAlgo = !!texto.trim() || adj.archivos.length > 0;
+  const adj = useAdjuntos(borrador);
+  const hayAlgo = !!texto.trim() || (!exigeTexto && adj.archivos.length > 0);
   const enviar = async (e) => {
     e?.preventDefault();
     if (!hayAlgo || busy || adj.procesando) return;
@@ -56,8 +57,8 @@ export const CampoMensaje = ({ onEnviar, placeholder = 'Escribe un mensaje…', 
   return (
     <form onSubmit={enviar} className="space-y-1.5">
       <div className="flex items-end gap-2">
-        <textarea value={texto} onChange={e => setTexto(e.target.value)} placeholder={placeholder} rows={2} disabled={disabled}
-          aria-label={placeholder} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) enviar(e); }}
+        <textarea value={texto} onChange={e => setTexto(e.target.value)} placeholder={placeholder} rows={2} disabled={disabled} maxLength={2000}
+          aria-label={placeholder} autoFocus={autoFocus} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) enviar(e); }}
           className={`${fieldClass} resize-none flex-1`} />
         <button type="submit" disabled={!hayAlgo || busy || adj.procesando || disabled} aria-label="Enviar mensaje"
           className="w-11 h-11 flex-shrink-0 flex items-center justify-center rounded-xl vidrio-tinta disabled:opacity-40 transition">

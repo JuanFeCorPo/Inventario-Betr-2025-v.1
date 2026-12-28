@@ -39,7 +39,7 @@ const AlertsBell = ({ alerts, onGoTo, onDismiss, botonClassName = 'w-11 h-11 rat
                   <p className={`text-sm flex-1 ${isHigh ? 'text-rose-700' : 'text-amber-800'}`}>
                     {alert.message}
                     {clickable && (
-                      <button onClick={() => { onGoTo(alert); setOpen(false); }} className="ml-1 px-2 py-1 -my-1 font-semibold underline hover:no-underline">
+                      <button type="button" onClick={() => { onGoTo(alert); setOpen(false); }} className="ml-1 px-2 py-1 -my-1 min-w-11 min-h-11 -mt-3 -mb-3 raton:min-w-0 raton:min-h-0 raton:-my-1 font-semibold underline hover:no-underline">
                         Ver
                       </button>
                     )}

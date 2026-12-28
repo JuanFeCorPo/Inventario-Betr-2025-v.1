@@ -3,13 +3,15 @@
 //  Átomos con paleta de marca Betrmedia
 // ─────────────────────────────────────────────
 
-import { useRef, useEffect } from 'react';
+import { createContext, forwardRef, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ChevronDown, Sparkles } from 'lucide-react';
 import { ESTADO_STYLES, STATUS_DOT } from '../../config/constants';
 import { usePresence, useEscape, usePopover, useScrollLock, candidatosDeFoco, recordarOrigen, devolverFoco } from '../../hooks/usePopover';
 import { fieldClass } from './fieldClasses';
 import useWasLoading from '../../hooks/useWasLoading';
+import { useSinGuardar } from '../../hooks/useSinGuardar';
+import useToast, { useToastActual } from '../../hooks/useToast';
 
 // ── Spinner de carga ─────────────────────────
 export const Spinner = ({ size = 'md', tone = 'brand' }) => {
@@ -21,10 +23,17 @@ export const Spinner = ({ size = 'md', tone = 'brand' }) => {
 // ── Modal base ───────────────────────────────
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
+// `sucio`: hay algo escrito sin guardar. X, Escape, Cancelar y el Atrás del navegador preguntan antes.
+// `ruta`: el diálogo tiene dirección propia (ver hooks/useNavegacion): Atrás lo cierra navegando.
+const CerrarModal = createContext(() => {});
+export const Modal = ({ isOpen, onClose, title, children, size = 'md', sucio = false, ruta = false }) => {
+  const [preguntando, setPreguntando] = useState(false);
+  const cerrar = () => { if (sucio) setPreguntando(true); else onClose(); };
+  useSinGuardar(isOpen && sucio);
+  useEffect(() => { if (!isOpen) setPreguntando(false); }, [isOpen]);
   const mounted = usePresence(isOpen, 150);
   const panelRef = useRef(null);
-  useEscape(isOpen, onClose);
+  useEscape(isOpen, cerrar);
   useScrollLock(isOpen);
 
   // Quién lo abrió se anota mientras se pinta: en un efecto ya es tarde, porque un campo con
@@ -62,14 +71,14 @@ export const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
   const sizes = { sm: 'max-w-md', md: 'max-w-2xl', lg: 'max-w-4xl' };
   // En el <body>: dentro de una pantalla quedaría bajo el encabezado y la barra de pestañas.
   // Título y cerrar siguen a la vista al bajar por el formulario.
-  return createPortal(
-    <div data-state={isOpen ? 'open' : 'closed'}
+  return (<CerrarModal.Provider value={cerrar}>{createPortal(
+    <div data-state={isOpen ? 'open' : 'closed'} data-ruta={ruta && !sucio ? '' : undefined}
       className="modal-overlay fixed inset-0 bg-brand-ink/50 backdrop-blur-sm flex justify-center items-center z-50 p-4 sm:p-8 bajo:!p-2">
       <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onKeyDown={trapTab}
         className={`modal-panel bg-white rounded-2xl shadow-2xl px-5 sm:px-8 pb-5 sm:pb-8 w-full ${sizes[size]} max-h-[85vh] bajo:max-h-[calc(100dvh-1rem)] overflow-y-auto scroll-pt-20 scroll-pb-24 bajo:scroll-pt-14 bajo:scroll-pb-16 relative outline-none`}>
         <header className="sticky top-0 z-20 -mx-5 sm:-mx-8 px-5 sm:px-8 pt-4 sm:pt-6 pb-3 mb-3 bajo:!pt-1.5 bajo:!pb-1.5 bajo:mb-1 bg-white rounded-t-2xl flex items-center justify-between gap-3">
           <h2 className="min-w-0 text-xl bajo:text-lg font-bold leading-tight text-brand-ink">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Cerrar"
+          <button type="button" onClick={cerrar} aria-label="Cerrar"
             className="-mr-2 sm:-mr-3 w-11 h-11 raton:w-8 raton:h-8 flex-shrink-0 flex items-center justify-center vidrio text-brand-gray hover:text-brand-ink transition rounded-lg">
             <X size={20} />
           </button>
@@ -78,8 +87,26 @@ export const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
       </div>
     </div>,
     document.body,
-  );
+  )}
+  {sucio && <DiscardChangesModal isOpen={isOpen && preguntando} onClose={() => setPreguntando(false)} onConfirm={() => { setPreguntando(false); onClose(); }} />}
+  </CerrarModal.Provider>);
 };
+
+// ── Confirmar descartar algo escrito sin guardar ──
+export const DiscardChangesModal = ({ isOpen, onClose, onConfirm }) => (
+  <Modal isOpen={isOpen} onClose={onClose} title="¿Descartar lo que escribiste?" size="sm">
+    <p className="text-brand-slate text-sm">Todavía no se ha guardado.</p>
+    <FormActions>
+      <Button variant="secondary" onClick={onClose}>Seguir editando</Button>
+      <Button variant="danger" onClick={onConfirm}>Descartar</Button>
+    </FormActions>
+  </Modal>
+);
+
+// Cancelar de un formulario: pasa por la misma pregunta que la X y Escape
+export const BotonCancelar = ({ children = 'Cancelar', ...props }) => (
+  <Button variant="secondary" type="button" onClick={useContext(CerrarModal)} {...props}>{children}</Button>
+);
 
 // ── Campo de formulario: etiqueta visible, ayuda y error ─────────────
 // La etiqueta envuelve al control, así queda asociada sin necesidad de ids.
@@ -209,7 +236,7 @@ export const Textarea = ({ className = '', ...props }) => (
 );
 
 // ── Botones ──────────────────────────────────
-export const Button = ({ variant = 'primary', size = 'md', className = '', children, ...props }) => {
+export const Button = forwardRef(({ variant = 'primary', size = 'md', className = '', children, ...props }, ref) => {
   const variants = {
     // Todos en vidrio (mismo lenguaje que la barra de navegación): naranja = acción
     // principal, rojo = peligro, claro = lo secundario.
@@ -223,37 +250,38 @@ export const Button = ({ variant = 'primary', size = 'md', className = '', child
   };
   const sizes = { md: 'px-5 py-2.5', sm: 'px-3 py-2 min-h-11 raton:min-h-0 text-xs' };
   return (
-    <button className={`${sizes[size]} rounded-xl transition disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none ${variants[variant]} ${className}`} {...props}>
+    <button ref={ref} className={`${sizes[size]} rounded-xl transition disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none ${variants[variant]} ${className}`} {...props}>
       {children}
     </button>
   );
-};
+});
+Button.displayName = 'Button';
 
 // ── Dropdown custom ──────────────────────────
 export const Dropdown = ({ value, onChange, options, label: prefix }) => {
   const { open, setOpen, ref, shown } = usePopover();
 
+  const elegir = (val) => { onChange(val); setOpen(false); ref.current?.querySelector('button')?.focus(); };
   const selected = options.find(o => (o.value ?? o) === value);
   const label = selected?.label ?? selected ?? value;
 
   return (
     <div ref={ref} className="relative">
-      <button type="button" onClick={() => setOpen(p => !p)} aria-expanded={open} aria-label={prefix ? `${prefix}: ${label}` : undefined}
+      <button type="button" onClick={() => setOpen(p => !p)} aria-haspopup="menu" aria-expanded={open} aria-label={prefix ? `${prefix}: ${label}` : undefined}
         className="flex items-center justify-between gap-3 min-w-[160px] min-h-11 raton:min-h-0 vidrio text-brand-ink text-sm px-4 py-2.5 rounded-xl transition focus:outline-none focus:ring-2 focus:ring-brand-orange/40">
         <span className="truncate">{prefix && <span className="text-brand-gray">{prefix}: </span>}{label}</span>
         <ChevronDown size={14} className={`text-brand-gray transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {shown && (
-        <div className={`absolute z-50 mt-2 w-full min-w-[180px] bg-white border border-brand-border rounded-xl shadow-xl shadow-brand-ink/10 overflow-hidden ${open ? 'animate-pop-in-left' : 'animate-pop-out-left'}`}>
+        <div role="menu" aria-label={prefix} className={`absolute z-50 mt-2 w-full min-w-[180px] bg-white border border-brand-border rounded-xl shadow-xl shadow-brand-ink/10 overflow-hidden ${open ? 'animate-pop-in-left' : 'animate-pop-out-left'}`}>
           {options.map(opt => {
             const val = opt.value ?? opt;
             const lbl = opt.label ?? opt;
             const isActive = val === value;
             return (
-              <button key={val} type="button"
-                onClick={() => { onChange(val); setOpen(false); }}
-                className={`w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center gap-2
+              <button key={val} type="button" role="menuitemradio" aria-checked={isActive} onClick={() => elegir(val)}
+                className={`min-h-11 raton:min-h-0 w-full text-left px-4 py-2.5 text-sm transition-colors flex items-center gap-2
                   ${isActive
                     ? 'bg-brand-orange/10 text-brand-ember font-semibold'
                     : 'text-brand-ink hover:bg-brand-bg'}`}>
@@ -268,21 +296,32 @@ export const Dropdown = ({ value, onChange, options, label: prefix }) => {
   );
 };
 
-// ── Aviso de resultado con acción opcional (ver hooks/useToast) ──
+// ── Aviso de resultado con acción opcional (ver hooks/useToast): uno solo para toda la app ──
+// El tiempo se detiene con el mouse encima o con el foco en Deshacer.
 // Entra y sale con el mismo cuidado: al cerrarse conserva su contenido mientras se desvanece.
-export const ToastHost = ({ toast, onDismiss }) => {
+export const Avisos = () => {
+  const toast = useToastActual();
+  const { dismiss: onDismiss } = useToast();
+  const [pausa, setPausa] = useState(false);
+  useEffect(() => { if (!toast) setPausa(false); }, [toast]);
+  useEffect(() => {
+    if (!toast || pausa) return undefined;
+    const id = setTimeout(onDismiss, toast.ms);
+    return () => clearTimeout(id);
+  }, [toast, pausa, onDismiss]);
   const ultimo = useRef(toast);
   if (toast) ultimo.current = toast;
   const visible = usePresence(!!toast, 140);
   const t = toast ?? ultimo.current;
   if (!visible || !t) return null;
   return createPortal(
-    <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] bajo:bottom-16 lg:bottom-4 inset-x-0 z-[60] flex justify-center px-4 pointer-events-none">
-      <div key={t.id} role="status" aria-live="polite"
+    <div data-avisos className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] bajo:bottom-16 lg:bottom-4 inset-x-0 z-[60] flex justify-center px-4 pointer-events-none">
+      <div key={t.id} role="status" aria-live="polite" onMouseEnter={() => setPausa(true)} onMouseLeave={() => setPausa(false)}
+        onFocus={() => setPausa(true)} onBlur={() => setPausa(false)}
         className={`pointer-events-auto flex items-center gap-1 bg-brand-ink text-white text-sm pl-4 pr-1.5 py-1.5 rounded-xl shadow-xl max-w-full ${toast ? 'animate-reveal' : 'animate-toast-out'}`}>
         <span className="py-1.5 pr-2 min-w-0 text-pretty">{t.message}</span>
         {t.action && (
-          <button type="button" onClick={() => { t.action.onClick(); onDismiss(); }}
+          <button type="button" onClick={() => { onDismiss(); t.action.onClick(); }}
             className="text-brand-yellow font-semibold px-2.5 py-1.5 min-h-11 raton:min-h-0 rounded-lg hover:bg-white/10 transition-colors">
             {t.action.label}
           </button>

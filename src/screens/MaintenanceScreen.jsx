@@ -7,9 +7,9 @@
 //  queda también en el historial del puesto (F-MAN-02).
 // ─────────────────────────────────────────────
 
-import { useState, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { ArrowLeft, CheckCircle2, Loader2, Laptop, Cpu, ListChecks, X } from 'lucide-react';
-import { Button, EmptyState, ToastHost } from '../components/ui';
+import { Button, EmptyState } from '../components/ui';
 import { formatFecha } from '../utils/format';
 import useInventory from '../hooks/useInventory';
 import usePuestos from '../hooks/usePuestos';
@@ -94,7 +94,7 @@ const UrgencyColumn = ({ group, isAdmin, onRegister, elegidos, onElegir }) => {
                   <span className="min-w-0 flex-1">
                     <span className="block text-[13px] font-medium text-brand-ink leading-snug line-clamp-2 break-words">{ubic.titulo}</span>
                     <span className="block text-xs text-brand-gray truncate">
-                      {item.categoria === 'Laptops' ? 'Portátil' : 'CPU'} · <span className="font-mono">{item.numeroInventario || item.nombre}</span>
+                      {item.categoria === 'Laptops' ? 'Portátil' : item.categoria} · <span className="font-mono">{item.numeroInventario || item.nombre}</span>
                     </span>
                   </span>
                   <span className={`text-xs font-semibold tabular-nums whitespace-nowrap ${style.text}`} aria-hidden="true">{diasCorto(info.diasRestantes)}</span>
@@ -128,15 +128,16 @@ const datosModal = (r) => ({ equipo: r?.item, ubicacion: r?.ubic.titulo, proxima
 // En celular (también acostado) el cronograma de doce meses no cabe: se entra por lo urgente
 const esCelular = () => window.matchMedia('(max-width: 639px), (max-height: 500px)').matches;
 
-const MaintenanceScreen = ({ db, user, onBack }) => {
+const MaintenanceScreen = ({ db, user, onBack, nav, onReflejar }) => {
   const isAdmin = user.role === 'Administrador';
   const { items, loading, registrarEvento: registrarEnEquipo } = useInventory(db, user);
   const { puestos, archivados, loading: cargandoPuestos, registrarEvento: registrarEnPuesto, registrarPreventivos } = usePuestos(db, user);
-  const [vista, setVista] = useState(() => (esCelular() ? 'urgencia' : 'cronograma'));
+  const [vista, setVista] = useState(() => (VISTAS.some(([k]) => k === nav.params.ver) ? nav.params.ver : esCelular() ? 'urgencia' : 'cronograma'));
+  useEffect(() => { onReflejar({ ver: vista === (esCelular() ? 'urgencia' : 'cronograma') ? '' : vista }); }, [vista, onReflejar]);
   const [target, setTarget] = useState(null); // { item, info?, ubic, fechaInicial? }
   const [elegidos, setElegidos] = useState(null); // Set de ids mientras se eligen varios
   const [registrarVarios, setRegistrarVarios] = useState(false);
-  const { toast, show: showToast, dismiss: dismissToast } = useToast();
+  const { show: showToast } = useToast();
 
   const groups = useMemo(() => {
     const porId = new Map(puestos.map(p => [p.id, p]));
@@ -187,7 +188,7 @@ const MaintenanceScreen = ({ db, user, onBack }) => {
           <div className="min-w-0 flex-1 basis-64">
             <h1 className="text-xl font-bold text-brand-ink">Mantenimientos preventivos</h1>
             <p className="text-xs text-brand-gray mt-0.5">
-              {vista === 'cronograma' ? 'Cronograma del año. Lo que registras en un puesto aparece aquí solo' : 'CPU y portátiles por urgencia, agrupados por equipo de trabajo'}{!isAdmin || vista === 'cronograma' ? '.' : elegidos ? '. Elige los que hiciste el mismo día.' : '. Toca uno para registrarlo.'}
+              {vista === 'cronograma' ? 'Cronograma del año. Lo que registras en un puesto aparece aquí solo' : 'Cada uno vence al terminar su mes programado en el cronograma'}{!isAdmin || vista === 'cronograma' ? '.' : elegidos ? '. Elige los que hiciste el mismo día.' : '. Toca uno para registrarlo.'}
             </p>
           </div>
           <div role="radiogroup" aria-label="Vista" onKeyDown={teclasRadio} className="flex gap-1 p-1 vidrio rounded-xl w-full sm:w-fit">
@@ -227,7 +228,7 @@ const MaintenanceScreen = ({ db, user, onBack }) => {
 
       {/* Barra de la selección: siempre a la vista (en celular, sobre las pestañas) */}
       {elegidos && (
-        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] bajo:bottom-14 lg:bottom-4 z-20 flex justify-center px-4 pb-2 animate-reveal">
+        <div data-barra-seleccion className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] bajo:bottom-14 lg:bottom-4 z-20 flex justify-center px-4 pb-2 animate-reveal">
           <div className="flex items-center gap-4 bg-brand-ink text-white rounded-2xl shadow-xl pl-5 pr-2 py-2">
             <p role="status" className="text-sm tabular-nums whitespace-nowrap">{filasElegidas.length} elegido{filasElegidas.length === 1 ? '' : 's'}</p>
             <Button size="sm" disabled={filasElegidas.length === 0} onClick={() => setRegistrarVarios(true)}>Registrar mantenimiento</Button>
@@ -237,7 +238,6 @@ const MaintenanceScreen = ({ db, user, onBack }) => {
 
       <MantenimientoModal isOpen={!!target || registrarVarios} onClose={cerrarModal} onConfirm={handleConfirm} varios={registrarVarios ? filasElegidas : null}
         {...datosModal(target ?? (registrarVarios ? filasElegidas[0] : null))} />
-      <ToastHost toast={toast} onDismiss={dismissToast} />
     </main>
   );
 };

@@ -6,7 +6,7 @@
 
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { ArrowLeft, Plus, Search, Loader2, Monitor, AlertTriangle, FileUp, ChevronRight, X, Archive } from 'lucide-react';
-import { EmptyState, Button, ToastHost } from '../components/ui';
+import { EmptyState, Button } from '../components/ui';
 import { formatFecha } from '../utils/format';
 import {
   CASILLAS, agruparPuestos, equiposDelPuesto, equiposPorCasilla, grupoDe, resumenPuesto, textoFaltan,
@@ -21,6 +21,7 @@ import { PuestoFormModal } from '../components/puestos/PuestoModals';
 import ImportarHojasModal from '../components/puestos/ImportarHojasModal';
 import { iconoCasilla } from '../components/puestos/casillaIcons';
 import { yaImportado } from '../utils/importarHojas';
+import { TITULOS } from '../utils/rutas';
 
 
 // Tira de casillas: un ícono por casilla, lleno si tiene equipo, punteado si está vacía.
@@ -55,7 +56,7 @@ const FilaPuesto = ({ puesto, equipos, onOpen }) => {
 
   return (
     <li>
-      <button type="button" onClick={onOpen} aria-label={`${puesto.nombre}. ${estado.txt}`}
+      <button type="button" data-puesto={puesto.id} onClick={onOpen} aria-label={`${puesto.nombre}. ${estado.txt}`}
         className="w-full text-left grid grid-cols-[1fr_auto] lg:grid-cols-[minmax(0,1.6fr)_110px_auto_150px_16px] items-center gap-x-4 gap-y-1.5 px-4 py-3 hover:bg-brand-bg/70 focus-visible:bg-brand-bg/70 transition-colors">
         <span className="min-w-0">
           <span className="block text-sm font-semibold text-brand-ink leading-snug line-clamp-2 break-words" title={puesto.nombre}>{puesto.nombre}</span>
@@ -79,7 +80,7 @@ const FilaArchivado = ({ puesto, equipos, onOpen }) => {
   const detalle = [puesto.archivadoMotivo, puesto.archivadoPersonas && `Última persona: ${puesto.archivadoPersonas}`].filter(Boolean).join(' · ');
   return (
     <li>
-      <button type="button" onClick={onOpen} aria-label={`${puesto.nombre}, archivado${cuando ? ` el ${cuando}` : ''}. Abrir hoja de vida`}
+      <button type="button" data-puesto={puesto.id} onClick={onOpen} aria-label={`${puesto.nombre}, archivado${cuando ? ` el ${cuando}` : ''}. Abrir hoja de vida`}
         className="w-full grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.4fr)_120px_minmax(0,1.6fr)_16px] items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-brand-bg/70 transition-colors">
         <span className="min-w-0">
           <span className="block text-sm font-semibold text-brand-ink leading-snug line-clamp-2 break-words" title={puesto.nombre}>{puesto.nombre}</span>
@@ -96,20 +97,20 @@ const FilaArchivado = ({ puesto, equipos, onOpen }) => {
   );
 };
 
-const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
+// La hoja abierta, la vista y la búsqueda están en la dirección (ver hooks/useNavegacion).
+const PuestosScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAtras }) => {
   const isAdmin = user.role === 'Administrador';
   const { items, loading: loadingItems } = useInventory(db, user);
   const { puestos, archivados, hayImportados, loading: loadingPuestos, ...actions } = usePuestos(db, user);
-  // Desde Inicio se puede llegar directo a la hoja de vida de un puesto
-  const [selectedId, setSelectedId] = useState(puestoInicial);
-  const [term, setTerm] = useState('');
+  const selectedId = nav.params.puestoId ?? null;
+  const [term, setTerm] = useState(nav.params.q ?? '');
+  const buscarRef = useRef(null);
   // 'todos' | 'pendientes' | 'archivados'
-  const [vista, setVista] = useState('todos');
+  const [vista, setVista] = useState(['pendientes', 'archivados'].includes(nav.params.ver) ? nav.params.ver : 'todos');
   const soloPendientes = vista === 'pendientes';
   const [nuevoOpen, setNuevoOpen] = useState(false);
   const [importarOpen, setImportarOpen] = useState(false);
-  const { toast, show: showToast, dismiss: dismissToast } = useToast();
-  const scrollLista = useRef(0);
+  const { show: showToast } = useToast();
   const loading = loadingItems || loadingPuestos;
   // Importar las hojas de Excel es de una sola vez: el botón desaparece después.
   const puedeImportar = isAdmin && !loading && !hayImportados && !yaImportado(puestos);
@@ -141,10 +142,15 @@ const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
 
   const selected = puestos.find(p => p.id === selectedId) ?? archivados.find(p => p.id === selectedId);
 
-  const abrir = (id) => { scrollLista.current = window.scrollY; setSelectedId(id); };
-  const volver = () => setSelectedId(null);
-  // Al volver de una hoja, la lista queda donde estaba
-  useEffect(() => { if (!selectedId) requestAnimationFrame(() => window.scrollTo(0, scrollLista.current)); }, [selectedId]);
+  useEffect(() => { if (!selectedId) onReflejar({ ver: vista === 'todos' ? '' : vista, q: term.trim() }); }, [selectedId, vista, term, onReflejar]);
+  const abrir = (id) => onNavigate('puestos', { puestoId: id });
+  const aLaLista = () => onNavigate('puestos', {}, { reemplazar: true, quieto: true });
+  // Al volver de una hoja, el foco queda en su fila (la altura de la lista la recupera useNavegacion)
+  const ultima = useRef(selectedId);
+  useEffect(() => {
+    if (!selectedId && ultima.current) document.querySelector(`[data-puesto="${CSS.escape(ultima.current)}"]`)?.focus({ preventScroll: true });
+    ultima.current = selectedId;
+  }, [selectedId]);
 
   const handleCrear = async (data) => {
     const id = await actions.savePuesto(data);
@@ -155,7 +161,7 @@ const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
 
   // Eliminar desde la hoja: vuelve a la lista con aviso y Deshacer
   const handleEliminado = (puesto, deshacer) => {
-    setSelectedId(null);
+    aLaLista();
     showToast(`Puesto "${puesto.nombre}" eliminado`, {
       ms: 10000,
       action: { label: 'Deshacer', onClick: async () => {
@@ -167,7 +173,7 @@ const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
 
   // Archivar (o pasar a otro puesto y archivar) desde la hoja: vuelve a la lista con aviso y Deshacer
   const handleArchivado = (puesto, mensaje, deshacer, alDeshacer) => {
-    setSelectedId(null);
+    aLaLista();
     showToast(mensaje, {
       ms: 10000,
       action: { label: 'Deshacer', onClick: async () => {
@@ -189,7 +195,8 @@ const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
       <main className="relative z-10 max-w-[1400px] 2xl:max-w-[1600px] min-[2200px]:max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {selected ? (
           <HojaDeVida key={selected.id} db={db} puesto={selected} equipos={equiposPorPuesto.get(selected.id) ?? []}
-            items={items} puestos={puestos} isAdmin={isAdmin} actions={actions} onBack={volver} onEliminado={handleEliminado} onArchivado={handleArchivado} />
+            items={items} puestos={puestos} isAdmin={isAdmin} actions={actions} onBack={() => onAtras()} volverA={nav.desde && nav.desde !== 'puestos' ? TITULOS[nav.desde] ?? 'Inicio' : 'Puestos'}
+            onVerEquipo={(id) => onNavigate('dashboard', { equipoId: id })} onEliminado={handleEliminado} onArchivado={handleArchivado} />
         ) : (
           <>
             <header className="flex items-center justify-between gap-4 mb-5">
@@ -238,11 +245,11 @@ const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
                 <div className="flex flex-col md:flex-row md:items-center gap-3 mb-5">
                   <div className="relative flex-1 md:max-w-md">
                     <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-gray pointer-events-none" aria-hidden="true" />
-                    <input value={term} onChange={e => setTerm(e.target.value)} placeholder="Buscar puesto, persona o Nº"
+                    <input ref={buscarRef} value={term} onChange={e => setTerm(e.target.value)} placeholder="Buscar puesto, persona o Nº"
                       aria-label="Buscar puesto, persona, equipo de trabajo o Nº de inventario"
                       className={`w-full bg-white border border-brand-border text-brand-ink placeholder-brand-gray pl-9 ${term ? 'pr-12' : 'pr-2'} h-11 raton:h-10 rounded-xl text-base raton:text-sm focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition shadow-sm`} />
                     {term && (
-                      <button type="button" onClick={() => setTerm('')} aria-label="Limpiar búsqueda"
+                      <button type="button" onClick={() => { setTerm(''); buscarRef.current?.focus(); }} aria-label="Limpiar búsqueda"
                         className="absolute right-0 raton:right-1 top-1/2 -translate-y-1/2 w-11 h-11 raton:w-8 raton:h-8 flex items-center justify-center rounded-lg text-brand-gray hover:text-brand-ink">
                         <X size={14} />
                       </button>
@@ -324,7 +331,6 @@ const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
       {isAdmin && (
         <ImportarHojasModal isOpen={importarOpen} onClose={handleImportado} items={items} onImportar={actions.importarHojas} />
       )}
-      <ToastHost toast={toast} onDismiss={dismissToast} />
     </div>
   );
 };

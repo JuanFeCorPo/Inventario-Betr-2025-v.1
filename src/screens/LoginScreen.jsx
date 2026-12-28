@@ -33,7 +33,7 @@ const googleErrorMessage = (code) => {
 };
 
 const SoporteLink = ({ children = SUPPORT_EMAIL, oscuro = false }) => (
-  <a href={mailto} className={`font-medium underline underline-offset-2 ${oscuro ? 'text-brand-amber decoration-brand-amber/40 hover:decoration-brand-amber' : 'text-brand-ember decoration-brand-ember/40 hover:decoration-brand-ember'}`}>
+  <a href={mailto} className={`inline-block py-3 -my-3 raton:py-0 raton:my-0 font-medium underline underline-offset-2 ${oscuro ? 'text-brand-amber decoration-brand-amber/40 hover:decoration-brand-amber' : 'text-brand-ember decoration-brand-ember/40 hover:decoration-brand-ember'}`}>
     {children}
   </a>
 );
@@ -186,7 +186,7 @@ const LoginScreen = ({ onLogin, onGoogleLogin, onResetPassword, accessError, not
           {/* Acceso de T.I. (correo y contraseña): plegado para no competir con Google */}
           <div className="mt-6 pt-2 border-t border-brand-border">
             <button type="button" onClick={() => abrirTi(!tiOpen)} aria-expanded={tiOpen} aria-controls="acceso-ti"
-              className="w-full flex items-center justify-between gap-2 py-2.5 text-left text-sm text-brand-slate hover:text-brand-ink transition-colors rounded-lg">
+              className="w-full flex items-center justify-between gap-2 min-h-11 py-2.5 text-left text-sm text-brand-slate hover:text-brand-ink transition-colors rounded-lg">
               <span>¿Eres de T.I.? <span className="font-medium text-brand-ink">Entrar con correo y contraseña</span></span>
               <ChevronDown size={16} aria-hidden="true" className={`flex-shrink-0 transition-transform duration-200 ${tiOpen ? 'rotate-180' : ''}`} />
             </button>
@@ -208,7 +208,7 @@ const LoginScreen = ({ onLogin, onGoogleLogin, onResetPassword, accessError, not
                       className={`${fieldClass} pr-12`} />
                     <button type="button" onClick={() => setShowPassword(p => !p)}
                       aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-lg text-brand-gray hover:text-brand-ink transition-colors">
+                      className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-lg text-brand-gray hover:text-brand-ink transition-colors">
                       {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                     </button>
                   </div>

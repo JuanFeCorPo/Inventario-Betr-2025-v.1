@@ -5,10 +5,13 @@
 // ─────────────────────────────────────────────
 
 import { useCallback, useRef, useState } from 'react';
+import { useBorrador } from './useSinGuardar';
 import { prepararArchivo, errorDeConjunto } from '../utils/adjuntos';
 
-const useAdjuntos = () => {
-  const [archivos, setArchivos] = useState([]);
+const VACIO = [];
+// `borrador`: clave para que los archivos sigan ahí al cambiar de ticket (ver useSinGuardar)
+const useAdjuntos = (borrador = null) => {
+  const [archivos, setArchivos] = useBorrador(borrador && `${borrador}:archivos`, VACIO);
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState('');
   const actual = useRef([]);
@@ -27,10 +30,10 @@ const useAdjuntos = () => {
     if (excede) setError(excede);
     else { setArchivos(unidos); setError(aviso); }
     setProcesando(false);
-  }, []);
+  }, [setArchivos]);
 
-  const quitar = useCallback((id) => { setArchivos(prev => prev.filter(a => a.id !== id)); setError(''); }, []);
-  const limpiar = useCallback(() => { setArchivos([]); setError(''); }, []);
+  const quitar = useCallback((id) => { setArchivos(actual.current.filter(a => a.id !== id)); setError(''); }, [setArchivos]);
+  const limpiar = useCallback(() => { setArchivos(VACIO); setError(''); }, [setArchivos]);
 
   return { archivos, procesando, error, agregar, quitar, limpiar };
 };

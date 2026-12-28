@@ -11,12 +11,12 @@
 // ─────────────────────────────────────────────
 
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { firmaRespuesta, tituloPestana, lineaParaColaborador } from '../utils/tickets';
+import { firmaRespuesta, tituloPestana, lineaParaColaborador, novedadParaColaborador } from '../utils/tickets';
 
 const soportado = () => typeof window !== 'undefined' && 'Notification' in window;
 const leerPermiso = () => (soportado() ? Notification.permission : 'no-soportado');
 
-const useAvisosRespuesta = ({ nuevas, cargando, titulo, onAbrir, textoPestana = tituloPestana, armarAviso }) => {
+const useAvisosRespuesta = ({ nuevas, cargando, titulo, onAbrir, textoPestana = tituloPestana, armarAviso, tituloBase = null }) => {
   const [permiso, setPermiso] = useState(leerPermiso);
   const base = useRef(null);
   const conocidas = useRef(null); // firmas ya vistas; null hasta que cargan los tickets
@@ -27,9 +27,9 @@ const useAvisosRespuesta = ({ nuevas, cargando, titulo, onAbrir, textoPestana = 
   const cuantas = nuevas.length;
   useEffect(() => {
     if (base.current === null) base.current = document.title;
-    document.title = textoPestana(base.current, cuantas);
+    document.title = textoPestana(tituloBase ?? base.current, cuantas);
     return () => { document.title = base.current; };
-  }, [cuantas, textoPestana]);
+  }, [cuantas, textoPestana, tituloBase]);
 
   // Notificación del navegador para respuestas que llegan con la app abierta
   useEffect(() => {
@@ -41,7 +41,7 @@ const useAvisosRespuesta = ({ nuevas, cargando, titulo, onAbrir, textoPestana = 
       conocidas.current.add(firma);
       if (permiso !== 'granted' || document.hasFocus()) continue;
       try {
-        const aviso = armarAviso ? armarAviso(t) : { titulo: 'T.I. te respondió', cuerpo: `${titulo(t)} · ${lineaParaColaborador(t)}` };
+        const aviso = armarAviso ? armarAviso(t) : { titulo: novedadParaColaborador(t).titulo, cuerpo: `${titulo(t)} · ${lineaParaColaborador(t)}` };
         const n = new Notification(aviso.titulo, {
           body: aviso.cuerpo, tag: `ticket-${t.id}`, icon: '/icono-192-v2.png', requireInteraction: !!aviso.urgente,
         });

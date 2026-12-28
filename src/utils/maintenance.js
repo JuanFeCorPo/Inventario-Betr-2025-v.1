@@ -1,6 +1,8 @@
 // ─────────────────────────────────────────────
 //  src/utils/maintenance.js
-//  Cálculo de mantenimiento preventivo (Laptops / CPU)
+//  Mantenimiento preventivo (portátiles, CPU, servidores y NAS).
+//  Manda el cronograma (F-MAN-01): vence al terminar el mes programado sin
+//  ejecutarse. La frecuencia en meses solo cuenta en un año sin mes programado.
 // ─────────────────────────────────────────────
 
 import { CATEGORIAS_CON_MANTENIMIENTO, FRECUENCIA_MANTENIMIENTO_MESES_DEFAULT } from '../config/constants';
@@ -15,13 +17,20 @@ export const GRUPOS_URGENCIA = [
   { key: 'proximo',     label: 'Próximos' },
 ];
 
+export const MES_PROGRAMADO = 6; // junio: NOTA 1 del F-MAN-01, si no se programó otra cosa
+
+export const esComputador = (i) => CATEGORIAS_CON_MANTENIMIENTO.includes(i?.categoria);
+// Servidores y NAS van en el formato aunque su categoría sea otra
+export const esServidor = (i) => /\b(servidor|nas)\b/i.test(i?.nombre ?? '');
+export const vaEnCronograma = (i) => esComputador(i) || esServidor(i);
+
 // Fuera de Servicio se excluye igual que De Baja: mientras el equipo está
 // dañado y no se le va a hacer mantenimiento (ej. falla de board), no tiene
 // sentido seguir avisando — vuelve a aparecer solo si su estado cambia.
 // `sinMantenimiento` es la exclusión manual (equipos en backup sin uso),
 // independiente del estado — se marca desde el formulario del equipo.
 export function aplicaMantenimiento(item) {
-  return CATEGORIAS_CON_MANTENIMIENTO.includes(item?.categoria)
+  return vaEnCronograma(item)
     && item?.sinMantenimiento !== true
     && item?.estado !== 'De Baja'
     && item?.estado !== 'Fuera de Servicio';
@@ -36,17 +45,54 @@ function toDate(value) {
   return diaDeTimestamp(value);
 }
 
-// Devuelve null si el equipo no aplica o no tiene fecha base para calcular.
+// ── Meses programados ──
+export const planPorDefecto = (item, anio) => {
+  if (!aplicaMantenimiento(item)) return [];
+  const ingreso = toDate(item.fechaIngreso) ?? toDate(item.createdAt);
+  return ingreso && ingreso >= new Date(anio, MES_PROGRAMADO, 1) ? [] : [MES_PROGRAMADO]; // llegó después de junio
+};
+export const planDe = (item, anio) => item?.cronograma?.[anio]?.plan ?? planPorDefecto(item, anio);
+
+// Meses del plan de un año que siguen sin hacerse, si el último mantenimiento de ese año fue en
+// `ultimoMes` (0 = ninguno). Un mantenimiento cubre lo programado hasta su mes; si se hizo antes
+// de tiempo, cubre el primero que venía.
+export const mesesSinHacer = (plan, ultimoMes) => {
+  const meses = [...plan].sort((a, b) => a - b);
+  if (!ultimoMes) return meses;
+  return meses.some(m => m <= ultimoMes) ? meses.filter(m => m > ultimoMes) : meses.slice(1);
+};
+
+const finDeMes = (anio, mes) => new Date(anio, mes, 0, 12);
+
+// Fecha en que vence el próximo: el fin del primer mes programado sin hacer (desde el año pasado,
+// para no olvidar lo que quedó pendiente). En un año sin mes programado, la última fecha + la frecuencia.
+const proximoVencimiento = (item, ultimo, ingreso, frecuenciaMeses, now) => {
+  const base = ultimo ?? ingreso;
+  let porFrecuencia = null;
+  if (base) { porFrecuencia = new Date(base); porFrecuencia.setMonth(porFrecuencia.getMonth() + frecuenciaMeses); }
+  const anioUltimo = ultimo?.getFullYear() ?? 0;
+  const desde = Math.max(now.getFullYear() - 1, anioUltimo, ingreso?.getFullYear() ?? 0);
+  for (let anio = desde; anio <= Math.max(desde, now.getFullYear()) + 2; anio++) {
+    const plan = planDe(item, anio);
+    if (plan.length) {
+      const mes = mesesSinHacer(plan, anio === anioUltimo ? ultimo.getMonth() + 1 : 0)
+        .find(m => !ingreso || finDeMes(anio, m) >= ingreso);
+      if (mes) return { proximaFecha: finDeMes(anio, mes), programado: true };
+    } else if (porFrecuencia && porFrecuencia.getFullYear() <= anio) return { proximaFecha: porFrecuencia, programado: false };
+  }
+  return porFrecuencia ? { proximaFecha: porFrecuencia, programado: false } : null;
+};
+
+// Devuelve null si el equipo no aplica. `programado`: la fecha sale del cronograma (no de la frecuencia).
 export function getMaintenanceInfo(item, now = new Date()) {
   if (!aplicaMantenimiento(item)) return null;
 
-  const baseDate = toDate(item.ultimoMantenimiento) ?? toDate(item.fechaIngreso) ?? toDate(item.createdAt);
-  if (!baseDate) return null;
-
+  const ultimo = toDate(item.ultimoMantenimiento);
+  const ingreso = toDate(item.fechaIngreso) ?? toDate(item.createdAt);
   const frecuenciaMeses = item.frecuenciaMantenimientoMeses ?? FRECUENCIA_MANTENIMIENTO_MESES_DEFAULT;
-
-  const proximaFecha = new Date(baseDate);
-  proximaFecha.setMonth(proximaFecha.getMonth() + frecuenciaMeses);
+  const vence = proximoVencimiento(item, ultimo, ingreso, frecuenciaMeses, now);
+  if (!vence) return null;
+  const { proximaFecha, programado } = vence;
 
   const diasRestantes = diasEntre(now, proximaFecha);
 
@@ -56,7 +102,7 @@ export function getMaintenanceInfo(item, now = new Date()) {
   else if (diasRestantes <= 30) urgencia = 'este-mes';
   else urgencia = 'proximo';
 
-  return { proximaFecha, diasRestantes, urgencia, frecuenciaMeses, ultimaFecha: baseDate };
+  return { proximaFecha, diasRestantes, urgencia, programado, frecuenciaMeses, ultimaFecha: ultimo ?? ingreso };
 }
 
 // Agrupa los equipos aplicables por nivel de urgencia, ordenados por fecha más próxima primero.
@@ -104,12 +150,10 @@ export function summarizeOverdue(items, now = new Date()) {
 
 // Próximo mantenimiento después de registrar uno con fecha `fechaIso` (AAAA-MM-DD).
 // Si el equipo ya tenía uno más reciente, ese manda (el registro no lo mueve atrás).
-export function proximoTrasRegistrar(item, fechaIso) {
+export function proximoTrasRegistrar(item, fechaIso, now = new Date()) {
   const [y, m, d] = fechaIso.split('-').map(Number);
   const nueva = new Date(y, m - 1, d, 12);
   const previa = toDate(item?.ultimoMantenimiento);
   const base = previa && previa > nueva ? previa : nueva;
-  const proxima = new Date(base);
-  proxima.setMonth(proxima.getMonth() + (item?.frecuenciaMantenimientoMeses ?? FRECUENCIA_MANTENIMIENTO_MESES_DEFAULT));
-  return proxima;
+  return getMaintenanceInfo({ ...item, ultimoMantenimiento: { toDate: () => base } }, now)?.proximaFecha ?? null;
 }

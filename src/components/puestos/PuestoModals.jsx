@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Plus, Trash2, Search, ArrowRight, AlertTriangle, MoveRight, Users as UsersIcon } from 'lucide-react';
-import { Modal, Button, Field, FormActions, Spinner, StatusDot } from '../ui';
+import { Modal, Button, BotonCancelar, Field, FormActions, Spinner, StatusDot } from '../ui';
 import { fieldClass } from '../ui/fieldClasses';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { hoyLocal, formatFecha } from '../../utils/format';
@@ -51,20 +51,23 @@ const Segmentado = ({ label, opciones, valor, onChange, className = '' }) => {
 // pantalla abre la hoja del puesto para llenar sus casillas.
 export const PuestoFormModal = ({ isOpen, onClose, onSave, puesto, puestos = [], onEliminar }) => {
   const [form, setForm] = useState(null);
+  const inicial = useRef('');
   const [errors, setErrors] = useState({});
   const { busy, error, run, reset } = useAsyncAction();
 
   useEffect(() => {
     if (!isOpen) return;
     const g = puesto ? grupoDe(puesto) : null;
-    setForm({
+    const vacio = {
       nombre: puesto?.nombre ?? '',
       area: puesto?.area ?? AREAS[0],
       grupo: g && g.nombre !== SIN_GRUPO ? g.nombre : '',
       grupoNuevo: '',
       personas: puesto?.personas?.length ? puesto.personas : [{ nombre: '', correo: '' }],
       observaciones: puesto?.observaciones ?? '',
-    });
+    };
+    setForm(vacio);
+    inicial.current = JSON.stringify(vacio);
     setErrors({});
     reset();
   }, [isOpen, puesto, reset]);
@@ -94,7 +97,7 @@ export const PuestoFormModal = ({ isOpen, onClose, onSave, puesto, puestos = [],
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={puesto ? 'Editar puesto' : 'Nuevo puesto'}>
+    <Modal isOpen={isOpen} onClose={onClose} sucio={JSON.stringify(form) !== inicial.current} title={puesto ? 'Editar puesto' : 'Nuevo puesto'}>
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
         <Field label="Nombre del puesto" required error={errors.nombre} hint='Ej: "Optimización #7" o "Coor. Contable"'>
           <input value={form.nombre} onChange={e => set('nombre', e.target.value)} autoFocus
@@ -162,7 +165,7 @@ export const PuestoFormModal = ({ isOpen, onClose, onSave, puesto, puestos = [],
               <Trash2 size={14} aria-hidden="true" /> Eliminar puesto
             </Button>
           )}
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
+          <BotonCancelar disabled={busy} />
           <SaveButton busy={busy}>{puesto ? 'Guardar cambios' : 'Crear y armar el puesto'}</SaveButton>
         </FormActions>
       </form>
@@ -229,7 +232,7 @@ export const CasillaPickerModal = ({ isOpen, onClose, items, puestos, puesto, ca
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose}
+    <Modal isOpen={isOpen} onClose={onClose} sucio={!!motivo.trim()}
       title={reemplazo ? `Reemplazar ${nombreCasilla}` : `Agregar ${nombreCasilla} a ${puesto?.nombre ?? 'el puesto'}`}>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {reemplazo && (
@@ -302,7 +305,7 @@ export const CasillaPickerModal = ({ isOpen, onClose, items, puestos, puesto, ca
         )}
 
         <FormActions error={error}>
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
+          <BotonCancelar disabled={busy} />
           <Button variant="primary" type="submit" disabled={busy || !elegido} className="flex items-center gap-2">
             {busy ? <Spinner size="sm" tone="dark" /> : reemplazo && <ArrowRight size={14} aria-hidden="true" />}
             {busy ? 'Guardando…' : reemplazo ? 'Reemplazar' : 'Agregar al puesto'}
@@ -326,7 +329,7 @@ const ListaPuestosDestino = ({ puestos, excluirId, onElegir }) => {
     <>
       <div className="relative">
         <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-gray pointer-events-none" aria-hidden="true" />
-        <input value={term} onChange={e => setTerm(e.target.value)} autoFocus placeholder="Buscar puesto, persona o equipo de trabajo"
+        <input value={term} onChange={e => setTerm(e.target.value)} autoFocus placeholder="Buscar puesto o persona"
           aria-label="Buscar puesto de destino" className={`${fieldClass} pl-9`} />
       </div>
       <div className="border border-brand-border rounded-xl max-h-72 overflow-y-auto">
@@ -340,7 +343,7 @@ const ListaPuestosDestino = ({ puestos, excluirId, onElegir }) => {
                   <button type="button" onClick={() => onElegir(p)}
                     className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-brand-bg focus-visible:bg-brand-bg transition-colors">
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm text-brand-ink truncate">{p.nombre}</span>
+                      <span className="block text-sm text-brand-ink leading-snug line-clamp-2 break-words">{p.nombre}</span>
                       <span className="flex items-center gap-1 text-xs text-brand-gray truncate">
                         <UsersIcon size={11} aria-hidden="true" />{(p.personas ?? []).map(x => x.nombre).join(', ') || 'Sin persona asignada'}
                       </span>
@@ -387,7 +390,7 @@ export const TrasladarModal = ({ isOpen, onClose, equipo, origen, puestos, items
   );
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={or ? 'Trasladar equipo' : 'Asignar a un puesto'}>
+    <Modal isOpen={isOpen} onClose={onClose} sucio={!!motivo.trim()} title={or ? 'Trasladar equipo' : 'Asignar a un puesto'}>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="flex items-center gap-3 p-3 rounded-xl bg-brand-bg">
           <div className="min-w-0 flex-1">
@@ -423,7 +426,7 @@ export const TrasladarModal = ({ isOpen, onClose, equipo, origen, puestos, items
         )}
 
         <FormActions error={error}>
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
+          <BotonCancelar disabled={busy} />
           <Button variant="primary" type="submit" disabled={busy || !destino} className="flex items-center gap-2">
             {busy ? <Spinner size="sm" tone="dark" /> : <MoveRight size={14} aria-hidden="true" />}
             {busy ? 'Guardando…' : or ? 'Trasladar' : 'Asignar'}
@@ -468,7 +471,7 @@ export const EliminarPuestoModal = ({ isOpen, onClose, puesto, equipos = [], onC
         )}
         <p className="text-xs text-brand-gray">Justo después podrás deshacerlo desde el aviso.</p>
         <FormActions error={error}>
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
+          <BotonCancelar disabled={busy} />
           <Button variant="danger" type="submit" disabled={busy} className="flex items-center gap-2">
             {busy ? <Spinner size="sm" tone="light" /> : <Trash2 size={14} aria-hidden="true" />}
             {busy ? 'Eliminando…' : 'Eliminar puesto'}
@@ -494,7 +497,7 @@ export const RetirarModal = ({ isOpen, onClose, equipo, onConfirm }) => {
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Retirar del puesto" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} sucio={!!motivo.trim()} title="Retirar del puesto" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <p className="text-sm text-brand-slate">Sale: <span className="font-semibold text-brand-ink">{etiquetaEquipo(ultimo)}</span></p>
         <Field label="Queda en el inventario como">
@@ -506,7 +509,7 @@ export const RetirarModal = ({ isOpen, onClose, equipo, onConfirm }) => {
           <input value={motivo} onChange={e => setMotivo(e.target.value)} placeholder="Ej: ya no se usa en el puesto" className={fieldClass} />
         </Field>
         <FormActions error={error}>
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
+          <BotonCancelar disabled={busy} />
           <SaveButton busy={busy} variant="warning">Retirar</SaveButton>
         </FormActions>
       </form>
@@ -547,7 +550,7 @@ export const EventoModal = ({ isOpen, onClose, onConfirm, tipoInicial = 'prevent
   }[tipo];
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Registrar mantenimiento o novedad" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} sucio={!!(descripcion.trim() || reporta.trim())} title="Registrar mantenimiento o novedad" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <Segmentado label="Tipo de registro" valor={tipo} onChange={setTipo}
           opciones={TIPOS_REGISTRO.map(k => ({ value: k, label: TIPOS_EVENTO[k].label }))} />
@@ -575,7 +578,7 @@ export const EventoModal = ({ isOpen, onClose, onConfirm, tipoInicial = 'prevent
           </Field>
         )}
         <FormActions error={error}>
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
+          <BotonCancelar disabled={busy} />
           <SaveButton busy={busy}>Guardar en la hoja de vida</SaveButton>
         </FormActions>
       </form>
@@ -623,7 +626,7 @@ export const MantenimientoModal = ({ isOpen, onClose, onConfirm, equipo, ubicaci
   const eq = ver?.equipo;
   const muchos = ver?.varios?.length > 1 ? ver.varios : null;
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={muchos ? `Registrar ${muchos.length} mantenimientos` : 'Registrar mantenimiento'} size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} sucio={!!nota.trim() || trabajos.length > 0} title={muchos ? `Registrar ${muchos.length} mantenimientos` : 'Registrar mantenimiento'} size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {muchos && (
           <ul aria-label="Equipos elegidos" className="max-h-36 overflow-y-auto rounded-xl border border-brand-border bg-brand-bg/60 divide-y divide-brand-border">
@@ -675,7 +678,7 @@ export const MantenimientoModal = ({ isOpen, onClose, onConfirm, equipo, ubicaci
           </p>
         )}
         <FormActions error={error}>
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
+          <BotonCancelar disabled={busy} />
           <SaveButton busy={busy}>Registrar mantenimiento</SaveButton>
         </FormActions>
       </form>
@@ -699,7 +702,7 @@ export const ArchivarPuestoModal = ({ isOpen, onClose, puesto, equipos = [], onC
     run(() => onConfirm(motivo), 'No se pudo archivar el puesto. Revisa tu conexión e inténtalo de nuevo.');
   };
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Archivar puesto" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} sucio={!!motivo.trim()} title="Archivar puesto" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <p className="text-sm text-brand-ink">Se archiva <span className="font-semibold">“{p.nombre}”</span>: sale de la lista de puestos y queda en <b>Archivados</b>.</p>
         <ul className="text-sm text-brand-slate space-y-1.5 list-disc pl-5">
@@ -715,7 +718,7 @@ export const ArchivarPuestoModal = ({ isOpen, onClose, puesto, equipos = [], onC
             placeholder="Ej: el portátil ya no se usa" className={fieldClass} />
         </Field>
         <FormActions error={error}>
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
+          <BotonCancelar disabled={busy} />
           <SaveButton busy={busy} busyText="Archivando…">Archivar puesto</SaveButton>
         </FormActions>
       </form>
@@ -784,7 +787,7 @@ export const PasarPuestoModal = ({ isOpen, onClose, origen, equipos = [], puesto
   );
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Pasar a otro puesto">
+    <Modal isOpen={isOpen} onClose={onClose} sucio={!!motivo.trim()} title="Pasar a otro puesto">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="flex items-stretch gap-2">
           <TarjetaPuesto titulo="Sale de" puesto={or} tono="border-brand-border bg-white" />
@@ -836,7 +839,7 @@ export const PasarPuestoModal = ({ isOpen, onClose, origen, equipos = [], puesto
         )}
 
         <FormActions error={error}>
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
+          <BotonCancelar disabled={busy} />
           <SaveButton busy={busy} busyText="Pasando…" disabled={!destino || total === 0}>Pasar a otro puesto</SaveButton>
         </FormActions>
       </form>

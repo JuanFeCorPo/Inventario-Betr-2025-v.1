@@ -1,12 +1,14 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Timestamp } from 'firebase/firestore';
 import { ChevronDown, Monitor, MoveRight } from 'lucide-react';
-import { Modal, Button, Spinner, Field, FormActions } from '../ui';
+import { Modal, Button, BotonCancelar, DiscardChangesModal, Spinner, Field, FormActions } from '../ui';
 import { fieldClass } from '../ui/fieldClasses';
-import { CATEGORIAS, ESTADOS, CONDICIONES, CATEGORIAS_CON_MANTENIMIENTO, FRECUENCIA_MANTENIMIENTO_MESES_DEFAULT, CATEGORIAS_CON_ESPECIFICACIONES, CAMPOS_ESPECIFICACIONES, CATEGORIAS_CON_CARGADOR } from '../../config/constants';
+import { CATEGORIAS, ESTADOS, CONDICIONES, FRECUENCIA_MANTENIMIENTO_MESES_DEFAULT, CATEGORIAS_CON_ESPECIFICACIONES, CAMPOS_ESPECIFICACIONES, CATEGORIAS_CON_CARGADOR } from '../../config/constants';
 import { findDuplicateConflicts } from '../../utils/duplicates';
 import { hoyLocal, fechaDeISO, isoDeTimestamp } from '../../utils/format';
-import { DuplicateWarningModal, DiscardChangesModal } from './OtherModals';
+import { agruparPuestos } from '../../utils/puestos';
+import { vaEnCronograma } from '../../utils/maintenance';
+import { DuplicateWarningModal } from './OtherModals';
 
 // Select nativo (mantiene validación/teclado del navegador) con flecha propia
 // en vez de la del sistema operativo, que se veía enorme e inconsistente.
@@ -23,7 +25,10 @@ const SectionTitle = ({ children }) => (
   <h3 className="md:col-span-2 text-sm font-bold text-brand-ink pt-2 border-t border-brand-border first:border-t-0 first:pt-0">{children}</h3>
 );
 
-const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encargados = [], onAddEncargado, puesto = null, onAbrirPuesto, onTrasladar }) => {
+const NUEVO = { nombre: '', categoria: CATEGORIAS[0], estado: 'Disponible', condicion: 'Nuevo', numeroSerial: '', numeroInventario: '', observaciones: '', personaEncargada: '' };
+
+// `puestos`: si viene, al añadir se puede dejar el equipo ya en su puesto.
+const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puestos = [], encargados = [], onAddEncargado, puesto = null, onAbrirPuesto, onTrasladar }) => {
   const [item, setItem] = useState({});
   const [motivoEstado, setMotivoEstado] = useState('');
   const [saving, setSaving] = useState(false);
@@ -34,6 +39,10 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
   const [askDiscard, setAskDiscard] = useState(null); // qué hacer si se descartan los cambios
   const initial = useRef('');
   const formRef = useRef(null);
+  const [puestoId, setPuestoId] = useState('');
+  const otroMas = useRef(false); // se oprimió "Guardar y añadir otro"
+  const gruposPuestos = useMemo(() => agruparPuestos(puestos).flatMap(a => a.grupos.map(g => ({ ...g, area: a.area }))), [puestos]);
+  const elegido = puestos.find(p => p.id === puestoId) ?? null;
   const f = fieldClass;
 
   useEffect(() => {
@@ -45,9 +54,10 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
     setConflicts([]);
     setSpecsOpen(!!currentItem && CAMPOS_ESPECIFICACIONES.some(({ key }) => currentItem[key]));
     setAskDiscard(null);
+    setPuestoId('');
     const next = currentItem
       ? { ...currentItem, condicion: currentItem.condicion ?? 'Usado', fechaIngreso: isoDeTimestamp(currentItem.fechaIngreso) }
-      : { nombre:'', categoria:CATEGORIAS[0], estado:'Disponible', condicion:'Nuevo', fechaIngreso:hoyLocal(), numeroSerial:'', numeroInventario:'', observaciones:'', personaEncargada:'' };
+      : { ...NUEVO, fechaIngreso: hoyLocal() };
     setItem(next);
     initial.current = JSON.stringify(next);
   }, [isOpen, currentItem]);
@@ -62,10 +72,9 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
   // Un equipo dado de baja se edita mostrando su estado real ("De Baja"), no el primero de la lista.
   const estadoOptions = currentItem?.estado === 'De Baja' ? ['De Baja', ...ESTADOS] : ESTADOS;
 
-  // Cerrar con cambios sin guardar pide confirmación (Escape, X y Cancelar pasan por aquí)
-  const isDirty = JSON.stringify(item) !== initial.current || motivoEstado !== '';
+  // Cerrar con cambios sin guardar lo pregunta Modal (`sucio`); `salir` es para las otras salidas (Trasladar, Abrir puesto)
+  const isDirty = JSON.stringify(item) !== initial.current || motivoEstado !== '' || puestoId !== '';
   const salir = (accion) => { if (isDirty && !saving) setAskDiscard(() => accion); else accion(); };
-  const requestClose = () => salir(onClose);
 
   // Validación propia (formulario con noValidate): el mensaje sale junto al campo y se anuncia.
   const validate = () => {
@@ -105,7 +114,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
     try {
       const data = { ...item };
       if (data.fechaIngreso) data.fechaIngreso = Timestamp.fromDate(fechaDeISO(data.fechaIngreso));
-      if (CATEGORIAS_CON_MANTENIMIENTO.includes(data.categoria)) {
+      if (vaEnCronograma(data)) {
         data.sinMantenimiento = data.sinMantenimiento === true;
         data.frecuenciaMantenimientoMeses = Number(data.frecuenciaMantenimientoMeses) || FRECUENCIA_MANTENIMIENTO_MESES_DEFAULT;
       } else {
@@ -118,9 +127,18 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
         CAMPOS_ESPECIFICACIONES.forEach(({ key }) => delete data[key]);
       }
       // En un puesto, el Encargado lo define el puesto: aquí no se escribe
-      if (puesto) delete data.personaEncargada;
+      if (puesto || elegido) delete data.personaEncargada;
       else if (data.personaEncargada?.trim()) await onAddEncargado?.(data.personaEncargada);
-      await onSave(data, motivoEstado);
+      await onSave(data, motivoEstado, { puesto: elegido, otro: otroMas.current });
+      if (otroMas.current) {
+        // Lo que suele repetirse en una tanda se conserva; lo propio de cada equipo se limpia
+        const next = { ...NUEVO, categoria: item.categoria, estado: item.estado, condicion: item.condicion, fechaIngreso: item.fechaIngreso };
+        setItem(next);
+        initial.current = JSON.stringify(next);
+        setPuestoId('');
+        setSaving(false);
+        requestAnimationFrame(() => formRef.current?.querySelector('[name="nombre"]')?.focus());
+      }
     } catch (err) {
       console.error(err);
       setError('No se pudo guardar. Revisa tu conexión o tus permisos e inténtalo de nuevo.');
@@ -130,7 +148,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
 
   return (
     <>
-    <Modal isOpen={isOpen} onClose={requestClose} title={currentItem ? 'Modificar equipo' : 'Añadir equipo'}>
+    <Modal isOpen={isOpen} onClose={onClose} sucio={isDirty && !saving} title={currentItem ? 'Modificar equipo' : 'Añadir equipo'}>
       <form ref={formRef} onSubmit={handleSave} noValidate>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
@@ -159,6 +177,18 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
           )}
 
           <SectionTitle>Estado y asignación</SectionTitle>
+          {!currentItem && puestos.length > 0 && (
+            <Field label="Puesto (opcional)" className="md:col-span-2" hint={elegido ? `${item.estado === 'Disponible' ? 'Pasa a En Uso y queda' : 'Queda'} anotado en la hoja de vida del puesto.` : 'Si ya va para un puesto, elígelo aquí.'}>
+              <SelectField value={puestoId} onChange={e => setPuestoId(e.target.value)} className={f}>
+                <option value="">Sin puesto, queda en stock</option>
+                {gruposPuestos.map(g => (
+                  <optgroup key={`${g.area}-${g.nombre}`} label={`${g.nombre} · ${g.area}`}>
+                    {g.puestos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                  </optgroup>
+                ))}
+              </SelectField>
+            </Field>
+          )}
           <Field label="Estado" hint={reactivando ? 'Al cambiar el estado, el equipo vuelve al inventario activo.' : undefined}>
             <SelectField name="estado" value={item.estado??'Disponible'} onChange={handleChange} className={f}>
               {estadoOptions.map(e => <option key={e} value={e}>{e}</option>)}
@@ -181,7 +211,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
                 <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={() => salir(() => onAbrirPuesto(puesto))}>Abrir puesto</Button>
               </div>
             </div>
-          ) : (
+          ) : elegido ? null : (
           <Field label="Encargado" hint="Persona que tiene el equipo. Déjalo vacío si no está asignado.">
             <input name="personaEncargada" value={item.personaEncargada??''} onChange={handleChange}
               list="encargados-sugeridos" autoComplete="off" className={f} />
@@ -212,11 +242,11 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
             </div>
           )}
 
-          {CATEGORIAS_CON_MANTENIMIENTO.includes(item.categoria) && (<>
+          {vaEnCronograma(item) && (<>
             <SectionTitle>Mantenimiento</SectionTitle>
             <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
               {!item.sinMantenimiento && (
-                <Field label="Frecuencia de mantenimiento (meses)">
+                <Field label="Frecuencia de mantenimiento (meses)" hint="Solo cuenta si no tiene mes programado en el cronograma.">
                   <input type="number" name="frecuenciaMantenimientoMeses" min="1"
                     value={item.frecuenciaMantenimientoMeses ?? FRECUENCIA_MANTENIMIENTO_MESES_DEFAULT}
                     onChange={handleChange} className={f} />
@@ -266,8 +296,11 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
         </div>
 
         <FormActions error={error}>
-          <Button variant="secondary" type="button" onClick={requestClose} disabled={saving}>Cancelar</Button>
-          <Button variant="primary" type="submit" disabled={saving} className="flex items-center gap-2">
+          <BotonCancelar disabled={saving} />
+          {!currentItem && (
+            <Button variant="secondary" type="button" disabled={saving} onClick={(e) => { otroMas.current = true; handleSave(e); }}>Guardar y <span className="max-sm:hidden">añadir </span>otro</Button>
+          )}
+          <Button variant="primary" type="submit" disabled={saving} onClick={() => { otroMas.current = false; }} className="flex items-center gap-2">
             {saving && <Spinner size="sm" tone="dark" />}
             {saving ? 'Guardando…' : 'Guardar'}
           </Button>

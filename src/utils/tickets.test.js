@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { codigoTicket, tituloTicket, ordenarTickets, pendientesTI, haceCuanto, validarTicket, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, firmaRespuesta, tituloPestana, tituloPestanaTI, avisoParaTI } from './tickets';
+import { codigoTicket, tituloTicket, ordenarTickets, pendientesTI, haceCuanto, validarTicket, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, firmaRespuesta, tituloPestana, tituloPestanaTI, avisoParaTI, novedadParaColaborador, personasParaTicket } from './tickets';
 
 const ts = (ms) => ({ toMillis: () => ms });
 
@@ -82,7 +82,7 @@ describe('avisos con la app abierta', () => {
   });
   it('título de la pestaña con el número de respuestas', () => {
     expect(tituloPestana('BETR MEDIA TECH', 0)).toBe('BETR MEDIA TECH');
-    expect(tituloPestana('BETR MEDIA TECH', 2)).toBe('(2) T.I. te respondió · BETR MEDIA TECH');
+    expect(tituloPestana('BETR MEDIA TECH', 2)).toBe('(2) Novedades de T.I. · BETR MEDIA TECH');
   });
 });
 
@@ -102,5 +102,32 @@ describe('avisos para T.I.', () => {
   });
   it('sin nombre usa lo de antes de la @ del correo', () => {
     expect(avisoParaTI({ ...base, creadoPor: { nombre: '', email: 'carlos@betrmedia.com' } }).cuerpo).toBe('carlos · Internet o red');
+  });
+});
+
+describe('novedades para el colaborador', () => {
+  const t = { estado: 'en_proceso', tomadoPor: 'Andrea Prueba', actualizado: ts(100000), mensajes: [] };
+  it('distingue tomar, responder, resolver y registrar', () => {
+    expect(novedadParaColaborador(t).titulo).toBe('Andrea tomó tu ticket');
+    expect(novedadParaColaborador({ ...t, mensajes: [{ autor: 'ti', fecha: ts(99990) }] }).titulo).toBe('T.I. te respondió');
+    expect(novedadParaColaborador({ ...t, mensajes: [{ autor: 'ti', fecha: ts(20000) }] }).titulo).toBe('Andrea tomó tu ticket');
+    expect(novedadParaColaborador({ ...t, estado: 'resuelto' }).titulo).toBe('T.I. resolvió tu ticket');
+    expect(novedadParaColaborador({ ...t, estado: 'recibido', registradoPor: 'Andrea' }).titulo).toBe('T.I. registró un ticket a tu nombre');
+  });
+  it('T.I. ve que se reabrió', () => {
+    expect(avisoParaTI({ creadoPor: { nombre: 'Camila Demo' }, categoria: 'otro', mensajes: [{ autor: 'colaborador', texto: 'Volvió a fallar', reapertura: true }] }).titulo).toBe('Camila reabrió su ticket');
+  });
+});
+
+describe('ticket a nombre de otra persona', () => {
+  it('junta las cuentas con las personas de los puestos, sin repetir', () => {
+    const lista = personasParaTicket(
+      [{ id: 'u1', email: 'Camila@betrmedia.com', nombre: '' }, { id: 'u2', email: 'x@betrmedia.com', active: false }],
+      [{ id: 'p1', personas: [{ nombre: 'Camila Demo', correo: 'camila@betrmedia.com' }, { nombre: 'Beto', correo: '' }, { nombre: '', correo: '' }] }],
+    );
+    expect(lista.map(p => [p.nombre, p.uid, p.puestos.length])).toEqual([['Beto', null, 1], ['Camila Demo', 'u1', 1]]);
+  });
+  it('pide elegir a la persona', () => {
+    expect(validarTicket({ categoria: 'otro', descripcion: 'algo pasa', deOtro: true })).toEqual({ persona: 'Elige quién lo pide.' });
   });
 });

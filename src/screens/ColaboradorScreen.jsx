@@ -10,18 +10,19 @@
 
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import {
-  LogOut, MessageSquareWarning, ChevronRight, ChevronDown, Wrench, MessageCircle, Check, AlertOctagon, Clock, CheckCircle2, BellRing,
+  LogOut, MessageSquareWarning, RotateCcw, ChevronRight, ChevronDown, Wrench, MessageCircle, Check, AlertOctagon, Clock, CheckCircle2, BellRing,
 } from 'lucide-react';
 import { LOGO_URL, SUPPORT_EMAIL, CATEGORIAS_CON_MANTENIMIENTO } from '../config/constants';
-import { Modal, ToastHost, Skeleton } from '../components/ui';
+import { Button, Modal, Skeleton } from '../components/ui';
 import { CASILLAS, equiposPorCasilla } from '../utils/puestos';
 import { formatFecha } from '../utils/format';
 import {
-  CATEGORIAS_TICKET, ESTADOS_TICKET, haceCuanto, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, tieneRespuestaNueva,
+  CATEGORIAS_TICKET, ESTADOS_TICKET, haceCuanto, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, tieneRespuestaNueva, novedadParaColaborador,
 } from '../utils/tickets';
 import { useMiPuesto, useMisTickets, leerAdjunto } from '../hooks/useTickets';
 import useToast from '../hooks/useToast';
 import useAvisosRespuesta from '../hooks/useAvisosRespuesta';
+import useNavegacion from '../hooks/useNavegacion';
 import { iconoCasilla } from '../components/puestos/casillaIcons';
 import ReportarModal from '../components/tickets/ReportarModal';
 import { Conversacion, CampoMensaje } from '../components/tickets/TicketUI';
@@ -30,8 +31,8 @@ import Avatar from '../components/shell/Avatar';
 // Para el colaborador el título no lleva el Nº de inventario (eso es para T.I.)
 const tituloColab = (t) => (t.categoria === 'equipo' && t.equipoNombre ? t.equipoNombre : CATEGORIAS_TICKET[t.categoria]?.label ?? 'Ticket');
 
-const EtiquetaNueva = () => (
-  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-brand-orange text-brand-cocoa whitespace-nowrap">Respuesta nueva</span>
+const EtiquetaNueva = ({ children }) => (
+  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-brand-orange text-brand-cocoa whitespace-nowrap flex-shrink-0">{children}</span>
 );
 
 // Cada estado con su forma (no solo color): reloj, llave, chulo.
@@ -53,9 +54,9 @@ const FilaTicket = ({ ticket: t, onAbrir }) => {
         </span>
         <span className="min-w-0 flex-1">
           <span className="sr-only">{ESTADOS_TICKET[t.estado]?.label}. </span>
-          <span className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-brand-ink truncate">{tituloColab(t)}</span>
-            {nueva && <EtiquetaNueva />}
+          <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <span className="min-w-0 text-sm font-semibold text-brand-ink leading-snug line-clamp-2 break-words">{tituloColab(t)}</span>
+            {nueva && <EtiquetaNueva>{novedadParaColaborador(t).etiqueta}</EtiquetaNueva>}
           </span>
           <span className={`block text-xs mt-0.5 truncate ${t.estado === 'en_proceso' ? 'text-brand-slate font-medium' : 'text-brand-gray'}`}>{lineaParaColaborador(t)}</span>
           <span className="block text-xs text-brand-gray mt-0.5 truncate">{t.descripcion}</span>
@@ -242,13 +243,35 @@ const PanelPuesto = ({ puestos, equipos, cargando, onReportar }) => (
   </section>
 );
 
+// Ticket resuelto: si el problema volvió, se reabre contando qué pasa (sin empezar uno nuevo).
+const Reabrir = ({ ticket, onReabrir }) => {
+  const [abierto, setAbierto] = useState(false);
+  if (!abierto) {
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
+        <p className="text-sm text-brand-slate">¿Sigue fallando?</p>
+        <Button variant="secondary" size="sm" onClick={() => setAbierto(true)} className="flex items-center gap-1.5"><RotateCcw size={13} aria-hidden="true" /> Reabrir ticket</Button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2 animate-reveal">
+      <p className="text-sm font-semibold text-brand-ink">Cuéntanos qué pasa ahora y vuelve a T.I.</p>
+      <CampoMensaje key={ticket.id} borrador={`reabrir:${ticket.id}`} autoFocus exigeTexto placeholder="Ej: hoy volvió a fallar igual" onEnviar={onReabrir} />
+    </div>
+  );
+};
+
 const ColaboradorScreen = ({ db, user, onLogout }) => {
   const primerNombre = (user.nombre || '').trim().split(/\s+/)[0];
   const { puestos, equipos, loading: cargandoPuesto } = useMiPuesto(db, user);
   const { tickets, loading: cargandoTickets, crear, comentar, marcarVisto } = useMisTickets(db, user);
   const [reportar, setReportar] = useState({ open: false, equipoId: null });
-  const [abiertoId, setAbiertoId] = useState(null);
-  const { toast, show: showToast, dismiss: dismissToast } = useToast();
+  // El ticket abierto está en la dirección: Atrás lo cierra y recargar lo vuelve a abrir
+  const { nav, navegar, atras } = useNavegacion();
+  const abiertoId = nav.params.ticketId ?? null;
+  const abrirTicket = (id) => navegar('solicitudes', { ticketId: id }, { quieto: true });
+  const { show: showToast } = useToast();
 
   const lista = useMemo(() => ordenarParaColaborador(tickets), [tickets]);
   const conRespuesta = useMemo(() => lista.filter(tieneRespuestaNueva), [lista]);
@@ -258,7 +281,7 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
   const idPorMarcar = abierto?.vistoPorColaborador === false ? abierto.id : null;
   useEffect(() => { if (idPorMarcar) marcar.current({ id: idPorMarcar, vistoPorColaborador: false }); }, [idPorMarcar]);
 
-  const { permiso, pedirPermiso } = useAvisosRespuesta({ nuevas: conRespuesta, cargando: cargandoTickets, titulo: tituloColab, onAbrir: setAbiertoId });
+  const { permiso, pedirPermiso } = useAvisosRespuesta({ nuevas: conRespuesta, cargando: cargandoTickets, titulo: tituloColab, onAbrir: abrirTicket });
   const activarAvisos = async () => {
     const p = await pedirPermiso();
     if (p === 'granted') showToast('Listo: te avisaremos cuando T.I. responda, mientras tengas esta pestaña abierta.');
@@ -294,7 +317,7 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
             </span>
             <Avatar user={user} size="lg" />
             <button type="button" onClick={onLogout} aria-label="Cerrar sesión" title="Cerrar sesión"
-              className="h-11 px-3 sm:px-3.5 flex items-center gap-2 rounded-xl text-sm font-medium vidrio-oscuro transition flex-shrink-0">
+              className="h-11 min-w-11 justify-center px-3 sm:px-3.5 flex items-center gap-2 rounded-xl text-sm font-medium vidrio-oscuro transition flex-shrink-0">
               <LogOut size={16} aria-hidden="true" /><span className="hidden sm:inline">Salir</span>
             </button>
           </div>
@@ -306,7 +329,7 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
               {permiso === 'default' && (
                 <button type="button" onClick={activarAvisos}
                   className="mt-3 inline-flex items-center gap-2 h-11 raton:h-9 px-3 rounded-xl text-xs font-medium vidrio-oscuro transition">
-                  <BellRing size={14} className="text-brand-amber" aria-hidden="true" /> Avisarme cuando T.I. responda
+                  <BellRing size={14} className="text-brand-amber" aria-hidden="true" /> <span className="text-left">Avisarme cuando T.I. responda <span className="text-white/70">(con esta página abierta)</span></span>
                 </button>
               )}
             </div>
@@ -318,7 +341,7 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
         </div>
       </header>
 
-      <main className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 -mt-8 pb-12">
+      <main id="contenido" tabIndex={-1} className="outline-none relative z-10 max-w-5xl mx-auto px-4 sm:px-6 -mt-8 pb-12">
         {/* T.I. respondió: lo primero que se ve */}
         {conRespuesta.length > 0 && (
           <div role="status" className="flex items-center gap-3 mb-4 px-4 py-3 rounded-2xl bg-white border border-brand-orange/50 shadow-card animate-reveal">
@@ -326,20 +349,20 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
               <MessageCircle size={18} />
             </span>
             <p className="min-w-0 flex-1 text-sm">
-              <span className="font-semibold text-brand-ink">T.I. te respondió</span>
-              <span className="block text-xs text-brand-slate truncate">
+              <span className="font-semibold text-brand-ink">{conRespuesta.length === 1 ? novedadParaColaborador(conRespuesta[0]).titulo : 'Hay novedades de T.I.'}</span>
+              <span className="block text-xs text-brand-slate line-clamp-2 break-words">
                 {conRespuesta.length === 1 ? tituloColab(conRespuesta[0]) : `En ${conRespuesta.length} tickets`}
               </span>
             </p>
-            <button type="button" onClick={() => setAbiertoId(conRespuesta[0].id)}
+            <button type="button" onClick={() => abrirTicket(conRespuesta[0].id)}
               className="flex items-center gap-1.5 vidrio-naranja text-sm font-semibold px-4 h-11 raton:h-10 rounded-xl transition flex-shrink-0">
-              Ver respuesta
+              Ver ticket
             </button>
           </div>
         )}
 
         <div className="stagger-in grid grid-cols-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-4 lg:gap-6 items-start">
-          <MisTickets lista={lista} cargando={cargandoTickets} onAbrir={setAbiertoId} />
+          <MisTickets lista={lista} cargando={cargandoTickets} onAbrir={abrirTicket} />
           <PanelPuesto puestos={puestos} equipos={equipos} cargando={cargandoPuesto} onReportar={abrirReporte} />
         </div>
       </main>
@@ -347,7 +370,7 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
       <ReportarModal isOpen={reportar.open} onClose={() => setReportar({ open: false, equipoId: null })}
         puestos={puestos} equipos={equipos} onEnviar={handleEnviar} equipoInicial={reportar.equipoId} />
 
-      <Modal isOpen={!!abierto} onClose={() => setAbiertoId(null)} title={abierto ? tituloColab(abierto) : 'Ticket'}>
+      <Modal isOpen={!!abierto} onClose={() => atras()} ruta title={abierto ? tituloColab(abierto) : 'Ticket'}>
         {abierto && (
           <div className="space-y-4">
             <Seguimiento ticket={abierto} />
@@ -360,12 +383,11 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
             </div>
             <Conversacion ticket={abierto} yo="colaborador" cargarAdjunto={cargarAdjunto} />
             {estaAbierto(abierto)
-              ? <CampoMensaje onEnviar={(texto, archivos) => comentar(abierto, texto, archivos)} placeholder="Agrega un detalle o responde a T.I." />
-              : <p className="text-xs text-brand-gray text-center">Este ticket está resuelto. Si el problema vuelve, repórtalo de nuevo.</p>}
+              ? <CampoMensaje key={abierto.id} borrador={`mensaje:${abierto.id}`} onEnviar={(texto, archivos) => comentar(abierto, texto, archivos)} placeholder="Agrega un detalle o responde a T.I." />
+              : <Reabrir key={abierto.id} ticket={abierto} onReabrir={async (texto, archivos) => { await comentar(abierto, texto, archivos, { reabrir: true }); showToast('Ticket reabierto. T.I. lo revisará pronto'); }} />}
           </div>
         )}
       </Modal>
-      <ToastHost toast={toast} onDismiss={dismissToast} />
     </div>
   );
 };
