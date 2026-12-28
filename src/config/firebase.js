@@ -47,6 +47,10 @@ function configConDominioPropio(config) {
   return /(^|\.)betrmedia\.com$/.test(window.location.hostname) ? { ...config, authDomain: host } : config;
 }
 
+// La sesión se guarda donde Firebase la pone por defecto (IndexedDB) y sobrevive a recargas y
+// cierres del navegador. NO llamar a setPersistence(browserLocalPersistence): la pasa a
+// localStorage, y cada pestaña nueva de la app la devuelve a IndexedDB borrando esa copia; las
+// pestañas ya abiertas lo leían como "cerró sesión" y volvían solas al login.
 export function initFirebase() {
   if (!firebaseConfig) throw new Error('Firebase config no encontrada.');
   const app = initializeApp(configConDominioPropio(firebaseConfig));

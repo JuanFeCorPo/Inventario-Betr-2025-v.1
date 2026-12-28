@@ -57,8 +57,8 @@ const LoginScreen = ({ onLogin, onGoogleLogin, onResetPassword, accessError, not
 
   useEffect(() => () => clearTimeout(resetTimer.current), []);
 
-  // Si App rechaza la cuenta después de Google (otro dominio, sin acceso), el botón vuelve a estar disponible.
-  useEffect(() => { if (accessError) setGoogleFase(null); }, [accessError]);
+  // Si App rechaza la cuenta después de entrar (otro dominio, sin acceso), los botones vuelven a estar disponibles.
+  useEffect(() => { if (accessError) { setGoogleFase(null); setLoading(false); } }, [accessError]);
 
   const abrirTi = (abrir) => {
     setTiOpen(abrir);

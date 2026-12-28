@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import {
   onAuthStateChanged, signInWithEmailAndPassword,
-  signOut, setPersistence, browserLocalPersistence, sendPasswordResetEmail,
+  signOut, sendPasswordResetEmail,
   GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, arrayUnion, serverTimestamp, Timestamp } from 'firebase/firestore';
@@ -14,6 +14,7 @@ import ColaboradorScreen  from './screens/ColaboradorScreen';
 import StaffApp           from './screens/StaffApp';
 import { Spinner } from './components/ui';
 import ConfigErrorScreen  from './screens/ConfigErrorScreen';
+import PerfilErrorScreen  from './screens/PerfilErrorScreen';
 
 // ── Entrada directa desde BETR People Center ──────────────────────────────────
 // El menú de BETR PC abre /?entrar=google&correo=persona@betrmedia.com. Si aquí no hay
@@ -55,6 +56,7 @@ export default function App() {
   const [hasError, setHasError] = useState(!!configError);
   const [authError, setAuthError] = useState(null); // { tipo, mensaje } o null
   const [authNotice, setAuthNotice] = useState('');
+  const [perfilError, setPerfilError] = useState(false); // hay sesión, pero no se pudo leer el perfil
 
   useEffect(() => {
     if (!firebaseConfig) { setHasError(true); setLoading(false); return; }
@@ -70,12 +72,24 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!auth) { if (loading) setLoading(false); return; }
+    // Mientras Firebase no diga si hay sesión, sigue el cargador: mostrar el login aquí hacía
+    // que quien ya había entrado lo viera un instante al recargar o al volver de Google.
+    if (!auth) return;
 
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      setPerfilError(false);
       if (fbUser) {
         const userRef = doc(db, 'users', fbUser.uid);
-        let   snap    = await getDoc(userRef);
+        let   snap;
+        try {
+          snap = await getDoc(userRef);
+        } catch (e) {
+          // Sin red o Firestore no responde: la sesión sigue viva, no se manda al login.
+          console.error('No se pudo leer el perfil:', e);
+          setPerfilError(true);
+          setLoading(false);
+          return;
+        }
 
         // Primera vez con la cuenta de Google de la empresa: se registra sola
         // como Colaborador (firestore.rules solo permite exactamente esto).
@@ -120,7 +134,6 @@ export default function App() {
         if (ENTRADA_DIRECTA && !intentoReciente()) {
           marcarIntento();
           try {
-            await setPersistence(auth, browserLocalPersistence);
             await signInWithRedirect(auth, proveedorGoogle(ENTRADA_DIRECTA));
             return; // la página se va a Google; el cargador sigue visible
           } catch (e) {
@@ -133,8 +146,6 @@ export default function App() {
     });
 
     return unsub;
-    // `loading` se lee solo para evitar un setState redundante; no debe re-disparar el efecto.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth, db]);
 
   const handleLogin = async (email, password) => {
@@ -150,7 +161,6 @@ export default function App() {
       throw err;
     }
 
-    await setPersistence(auth, browserLocalPersistence);
     try {
       const result = await signInWithEmailAndPassword(auth, email, password);
       await clearLoginAttempts(db, email);
@@ -172,7 +182,6 @@ export default function App() {
     if (!auth) throw new Error('Firebase auth no está listo.');
     setAuthError(null);
     setAuthNotice('');
-    await setPersistence(auth, browserLocalPersistence);
     // Si vino de BETR PC, el botón también sugiere esa cuenta
     const provider = proveedorGoogle(ENTRADA_DIRECTA);
     const sinVentanas = window.matchMedia?.('(display-mode: standalone)').matches
@@ -221,6 +230,7 @@ export default function App() {
   }
 
   if (hasError) return <ConfigErrorScreen />;
+  if (perfilError) return <PerfilErrorScreen onLogout={handleLogout} />;
   if (!user)    return <LoginScreen onLogin={handleLogin} onGoogleLogin={handleGoogleLogin} onResetPassword={handleResetPassword} accessError={authError} notice={authNotice} />;
 
   // El colaborador solo ve su pantalla: nunca el inventario ni las demás.
