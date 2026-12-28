@@ -67,7 +67,7 @@ const ReportarModal = ({ isOpen, onClose, puestos = [], equipos = {}, onEnviar, 
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
         <fieldset>
           <legend className="text-xs font-semibold text-brand-slate mb-2">¿Con qué es el problema?</legend>
-          <div role="radiogroup" aria-label="Tipo de problema" onKeyDown={teclasRadio} className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <div role="radiogroup" aria-label="Tipo de problema" onKeyDown={teclasRadio} className="grid grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-3 gap-2">
             {Object.entries(CATEGORIAS_TICKET).filter(([k]) => k !== 'equipo' || !sinPuesto).map(([k, c], i) => {
               const Icon = ICONOS[k];
               const activo = categoria === k;
@@ -124,7 +124,7 @@ const ReportarModal = ({ isOpen, onClose, puestos = [], equipos = {}, onEnviar, 
               <div role="radiogroup" aria-label="Urgencia" onKeyDown={teclasRadio} className="grid grid-cols-2 gap-1 p-1 vidrio rounded-xl">
                 {Object.entries(URGENCIAS).map(([k, u]) => (
                   <button key={k} type="button" role="radio" aria-checked={urgencia === k} tabIndex={tabRadio(urgencia === k)} onClick={() => setUrgencia(k)}
-                    className={`h-11 sm:h-9 rounded-lg text-sm font-medium transition ${urgencia === k ? (k === 'bloquea' ? 'bg-rose-600 text-white shadow-card' : 'bg-white text-brand-ink shadow-card') : 'text-brand-slate hover:text-brand-ink'}`}>
+                    className={`h-11 raton:h-9 rounded-lg text-sm font-medium transition ${urgencia === k ? (k === 'bloquea' ? 'bg-rose-600 text-white shadow-card' : 'bg-white text-brand-ink shadow-card') : 'text-brand-slate hover:text-brand-ink'}`}>
                     {k === 'normal' ? 'Sí, puedo' : u.label}
                   </button>
                 ))}

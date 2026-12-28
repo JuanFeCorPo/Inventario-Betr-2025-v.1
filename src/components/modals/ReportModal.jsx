@@ -36,7 +36,7 @@ const ReportModal = ({ isOpen, onClose, db, items }) => {
         <p className="text-brand-slate text-sm">
           Descarga todos los movimientos del inventario (altas, ediciones, bajas, notas) en el rango de fechas y formato que elijas.
         </p>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-3">
           <Field label="Desde" required>
             <input type="date" value={start} max={end || hoyLocal()} onChange={e => { setStart(e.target.value); setRangeError(''); }}
               autoFocus aria-invalid={!!rangeError} className={fieldClass} />

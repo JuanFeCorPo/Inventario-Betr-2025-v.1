@@ -123,11 +123,13 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
         {CATEGORIAS_CON_ESPECIFICACIONES.includes(item.categoria) && (
           <div>
             <p className="text-xs text-brand-gray mb-1">Especificaciones técnicas</p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 bg-brand-bg/60 border border-brand-border rounded-xl p-4">
-              {CAMPOS_ESPECIFICACIONES.map(({ key, label }) => (
-                <Field key={key} label={label} value={item[key]} />
-              ))}
-            </div>
+            {CAMPOS_ESPECIFICACIONES.some(({ key }) => item[key]) ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 bg-brand-bg/60 border border-brand-border rounded-xl p-4">
+                {CAMPOS_ESPECIFICACIONES.filter(({ key }) => item[key]).map(({ key, label }) => (
+                  <Field key={key} label={label} value={item[key]} />
+                ))}
+              </div>
+            ) : <p className="text-sm text-brand-gray">Sin registrar.{isAdmin ? ' Se agregan en Editar.' : ''}</p>}
           </div>
         )}
 
@@ -155,7 +157,7 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
             <div className="flex items-center gap-2 flex-wrap">
               {isAdmin && onRegistrarEvento && item.estado !== 'De Baja' && (
                 <button onClick={() => setEventoOpen(true)}
-                  className="flex items-center gap-1.5 text-xs text-brand-ember vidrio px-3 py-1.5 rounded-lg font-medium transition-colors">
+                  className="flex items-center gap-1.5 text-xs text-brand-ember vidrio px-3 py-1.5 min-h-11 raton:min-h-0 rounded-lg font-medium transition-colors">
                   <ClipboardPlus size={12} /> Registrar
                 </button>
               )}
@@ -194,12 +196,12 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
             <div className="flex items-center gap-2">
               {isAdmin && (
                 <button onClick={() => { setNoteOpen(p => !p); resetNote(); }} aria-expanded={noteOpen}
-                  className="flex items-center gap-1.5 text-xs text-brand-ember vidrio px-3 py-1.5 rounded-lg font-medium transition-colors">
+                  className="flex items-center gap-1.5 text-xs text-brand-ember vidrio px-3 py-1.5 min-h-11 raton:min-h-0 rounded-lg font-medium transition-colors">
                   <StickyNote size={12} /> Agregar nota
                 </button>
               )}
               <button onClick={() => exportItemHistory({ ...item, history: combinedHistory })}
-                className="flex items-center gap-1.5 text-xs text-brand-slate hover:text-brand-ink vidrio px-3 py-1.5 rounded-lg font-medium transition-colors">
+                className="flex items-center gap-1.5 text-xs text-brand-slate hover:text-brand-ink vidrio px-3 py-1.5 min-h-11 raton:min-h-0 rounded-lg font-medium transition-colors">
                 <Download size={12} /> Exportar
               </button>
             </div>
@@ -226,9 +228,13 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
         </div>
 
         {/* Acciones */}
-        {isAdmin && (
+        {isAdmin && (<>
+          {/* En celular, Eliminar va al final del contenido y no en la barra fija, lejos de Editar */}
+          <Button variant="dangerGhost" onClick={onDelete} className="sm:hidden w-full flex items-center justify-center gap-1.5">
+            <Trash2 size={14} /> Eliminar equipo
+          </Button>
           <FormActions>
-            <Button variant="dangerGhost" onClick={onDelete} className="flex items-center gap-1.5 mr-auto">
+            <Button variant="dangerGhost" onClick={onDelete} className="hidden sm:flex items-center gap-1.5 mr-auto">
               <Trash2 size={14} /> Eliminar
             </Button>
             {item.estado !== 'De Baja' && (
@@ -240,7 +246,7 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
               <Edit size={14} /> Editar
             </Button>
           </FormActions>
-        )}
+        </>)}
       </div>
     </Modal>
     {onRegistrarEvento && (

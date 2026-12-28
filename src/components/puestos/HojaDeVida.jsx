@@ -53,17 +53,17 @@ const TipoBadge = ({ tipo }) => {
 // Menú ⋯ de un equipo: Trasladar, Reemplazar, Retirar.
 const AccionesEquipo = ({ equipo, onTrasladar, onReemplazar, onRetirar }) => {
   const { open, setOpen, ref, shown } = usePopover();
-  const item = 'w-full flex items-center gap-2.5 px-3 py-2 text-sm text-left text-brand-ink hover:bg-brand-bg transition-colors';
+  const item = 'w-full flex items-center gap-2.5 px-3 py-2 min-h-11 raton:min-h-0 text-sm text-left text-brand-ink hover:bg-brand-bg transition-colors';
   const elegir = (fn) => () => { setOpen(false); fn(equipo); };
   return (
-    <div ref={ref} className="relative flex-shrink-0">
+    <div ref={ref} className="relative flex-shrink-0 -mr-2 raton:-mr-1">
       <button type="button" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}
         aria-label={`Acciones de ${equipo.nombre}`} title="Trasladar, reemplazar o retirar"
-        className="w-11 h-11 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg vidrio text-brand-slate hover:text-brand-ink transition">
+        className="w-11 h-11 raton:w-8 raton:h-8 flex items-center justify-center rounded-lg vidrio text-brand-slate hover:text-brand-ink transition">
         <MoreHorizontal size={16} />
       </button>
       {shown && (
-        <div role="menu" className={`absolute right-0 top-9 z-30 w-48 bg-white border border-brand-border rounded-xl shadow-xl shadow-brand-ink/10 py-1 ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
+        <div role="menu" className={`absolute right-0 top-12 raton:top-9 z-30 w-56 bg-white border border-brand-border rounded-xl shadow-xl shadow-brand-ink/10 py-1 ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
           <button role="menuitem" type="button" className={item} onClick={elegir(onTrasladar)}><MoveRight size={14} className="text-brand-slate" /> Trasladar a otro puesto</button>
           <button role="menuitem" type="button" className={item} onClick={elegir(onReemplazar)}><Repeat2 size={14} className="text-brand-slate" /> Reemplazar</button>
           <button role="menuitem" type="button" className={`${item} text-rose-700`} onClick={elegir(onRetirar)}><SalirIcon size={14} /> Retirar del puesto</button>
@@ -84,12 +84,12 @@ const Casilla = ({ casilla, equipos, sinCodigo, retirados, isAdmin, onAgregar, o
   const etiqueta = casillaEnFrase(casilla.key);
   return (
     <div className={`rounded-xl border p-3 flex flex-col min-w-0 ${vacia ? 'border-dashed border-brand-border bg-brand-bg/40' : 'border-brand-border bg-white'}`}>
-      <div className="flex items-center gap-2 mb-1.5">
+      <div className="flex items-center gap-2 mb-2.5 raton:mb-2">
         <Icon size={15} className={vacia ? 'text-brand-gray' : 'text-brand-ink'} aria-hidden="true" />
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-brand-slate flex-1 min-w-0 truncate">{titulo}</h3>
         {isAdmin && !vacia && (
           <button type="button" onClick={onAgregar} aria-label={`Agregar otro ${etiqueta}`} title={`Agregar otro ${etiqueta}`}
-            className="w-11 h-11 -my-2.5 -mr-2 sm:w-7 sm:h-7 sm:-my-1 sm:-mr-1 flex items-center justify-center rounded-lg vidrio text-brand-gray hover:text-brand-ink transition">
+            className="w-11 h-11 -my-1.5 -mr-2 raton:w-7 raton:h-7 raton:-my-1 raton:-mr-1 flex items-center justify-center rounded-lg vidrio text-brand-gray hover:text-brand-ink transition">
             <Plus size={14} />
           </button>
         )}
@@ -143,11 +143,11 @@ const Casilla = ({ casilla, equipos, sinCodigo, retirados, isAdmin, onAgregar, o
 // Pasar a otro puesto y Archivar (en escritorio; en celular van dentro del menú ⋮)
 const MenuMas = ({ onPasar, onArchivar }) => {
   const { open, setOpen, ref, shown } = usePopover();
-  const item = 'w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-left text-brand-ink hover:bg-brand-bg transition-colors';
+  const item = 'w-full flex items-center gap-2.5 px-3 py-2.5 min-h-11 raton:min-h-0 text-sm text-left text-brand-ink hover:bg-brand-bg transition-colors';
   return (
     <div ref={ref} className="relative hidden sm:block">
       <button type="button" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Más acciones del puesto" title="Más acciones"
-        className="w-10 h-10 flex items-center justify-center vidrio rounded-xl text-brand-slate hover:text-brand-ink transition">
+        className="w-11 h-11 raton:w-10 raton:h-10 flex items-center justify-center vidrio rounded-xl text-brand-slate hover:text-brand-ink transition">
         <MoreHorizontal size={16} />
       </button>
       {shown && (
@@ -163,11 +163,11 @@ const MenuMas = ({ onPasar, onArchivar }) => {
 const MenuHoja = ({ crearDatos, onEditar, isAdmin, onPasar, onArchivar }) => {
   const { open, setOpen, ref, shown } = usePopover();
   const { excel, pdf, aviso } = useDescargasHoja(crearDatos);
-  const item = 'w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-left text-brand-ink hover:bg-brand-bg transition-colors';
+  const item = 'w-full flex items-center gap-2.5 px-3 py-2.5 min-h-11 raton:min-h-0 text-sm text-left text-brand-ink hover:bg-brand-bg transition-colors';
   return (
     <div ref={ref} className="relative sm:hidden">
       <button type="button" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Más acciones"
-        className="w-10 h-10 flex items-center justify-center vidrio rounded-xl text-brand-slate">
+        className="w-11 h-11 raton:w-10 raton:h-10 flex items-center justify-center vidrio rounded-xl text-brand-slate">
         <MoreVertical size={16} />
       </button>
       {shown && (
@@ -219,7 +219,7 @@ const FranjaMantenimiento = ({ equipos, isAdmin, onRegistrar }) => {
         </p>
         {isAdmin && (
           <button type="button" onClick={() => onRegistrar(e, info)}
-            className="hidden sm:flex items-center gap-1.5 vidrio text-brand-slate hover:text-brand-ink text-sm px-3 h-9 rounded-xl transition flex-shrink-0">
+            className="hidden sm:flex items-center gap-1.5 vidrio text-brand-slate hover:text-brand-ink text-sm px-3 h-11 raton:h-9 rounded-xl transition flex-shrink-0">
             <Wrench size={14} aria-hidden="true" /> Registrar
           </button>
         )}
@@ -249,7 +249,7 @@ const FranjaMantenimiento = ({ equipos, isAdmin, onRegistrar }) => {
             </div>
             {isAdmin && (
               <button type="button" onClick={() => onRegistrar(e, info)}
-                className="w-full sm:w-auto flex items-center justify-center gap-2 vidrio-naranja text-sm font-semibold px-4 h-10 rounded-xl transition flex-shrink-0">
+                className="w-full sm:w-auto flex items-center justify-center gap-2 vidrio-naranja text-sm font-semibold px-4 h-11 raton:h-10 rounded-xl transition flex-shrink-0">
                 <Wrench size={15} aria-hidden="true" /> Registrar mantenimiento
               </button>
             )}
@@ -381,42 +381,43 @@ const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onB
   };
 
   const vacio = equipos.length === 0;
+  // Un solo botón naranja a la vez: si la franja pide el mantenimiento, manda ella
+  const mantenimientoUrgente = equipos.some(e => getMaintenanceInfo(e)?.diasRestantes <= 7);
 
   return (
     <div className="animate-content-in">
       {/* Encabezado */}
-      <header className="flex items-start justify-between gap-3 mb-6">
-        <div className="flex items-start gap-3 sm:gap-4 min-w-0">
+      <header className="flex flex-wrap lg:flex-nowrap items-start gap-x-3 lg:gap-x-4 gap-y-3 mb-6">
           <button onClick={onBack} aria-label="Volver a puestos" title="Volver a puestos"
-            className="w-10 h-10 flex items-center justify-center vidrio rounded-xl transition text-brand-slate hover:text-brand-ink flex-shrink-0">
+            className="w-11 h-11 raton:w-10 raton:h-10 flex items-center justify-center vidrio rounded-xl transition text-brand-slate hover:text-brand-ink flex-shrink-0">
             <ArrowLeft size={18} />
           </button>
-          <div className="min-w-0">
+          {/* Hasta lg, el nombre va en su propia fila: con los botones al lado no cabía entero */}
+          <div className="order-last basis-full lg:order-none lg:basis-0 lg:flex-1 min-w-0">
             <p className="text-xs text-brand-gray truncate">
               Hoja de vida · {puesto.area}{grupo.nombre !== SIN_GRUPO ? ` · ${grupo.nombre}` : ''}
             </p>
             <h1 ref={tituloRef} tabIndex={-1} className="text-xl font-bold text-brand-ink leading-tight outline-none break-words">{puesto.nombre}</h1>
           </div>
-        </div>
-        <div className="flex items-center gap-2 flex-shrink-0">
+        <div className="ml-auto flex items-center gap-2 flex-shrink-0">
           <div className="hidden sm:flex items-center gap-2">
             <DescargarHoja disabled={loadingHist} crearDatos={crearDatos} />
             {puedeEditar && (
               <button onClick={() => setEditOpen(true)}
-                className="flex items-center gap-2 vidrio text-brand-slate text-sm px-3 h-10 rounded-xl transition">
+                className="flex items-center gap-2 vidrio text-brand-slate text-sm px-3 h-11 raton:h-10 rounded-xl transition">
                 <Pencil size={14} /> Editar
               </button>
             )}
           </div>
           {puedeEditar && (
             <button onClick={() => setEventoOpen(true)} title="Registrar mantenimiento o novedad"
-              className="flex items-center gap-2 vidrio-naranja text-sm font-semibold px-3 sm:px-4 h-10 rounded-xl transition">
+              className={`flex items-center gap-2 text-sm px-3 sm:px-4 h-11 raton:h-10 rounded-xl transition ${mantenimientoUrgente ? 'vidrio font-medium text-brand-ink' : 'vidrio-naranja font-semibold'}`}>
               <ClipboardPlus size={15} /> Registrar
             </button>
           )}
           {isAdmin && archivado && (
             <button onClick={handleReactivar} disabled={reactivando}
-              className="flex items-center gap-2 vidrio-naranja text-sm font-semibold px-3 sm:px-4 h-10 rounded-xl transition disabled:opacity-60">
+              className="flex items-center gap-2 vidrio-naranja text-sm font-semibold px-3 sm:px-4 h-11 raton:h-10 rounded-xl transition disabled:opacity-60">
               <ArchiveRestore size={15} aria-hidden="true" /> {reactivando ? 'Reactivando…' : 'Volver a usar'}
             </button>
           )}

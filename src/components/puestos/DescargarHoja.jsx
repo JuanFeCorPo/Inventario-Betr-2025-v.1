@@ -6,8 +6,8 @@ import { Spinner } from '../ui';
 import useDescargasHoja from '../../hooks/useDescargasHoja';
 
 const estilos = {
-  md: 'gap-2 text-sm px-3 h-10 rounded-xl shadow-sm border border-brand-border bg-white hover:bg-brand-bg',
-  sm: 'gap-1.5 text-xs px-3 py-1.5 rounded-lg vidrio font-medium',
+  md: 'gap-2 text-sm px-3 h-11 raton:h-10 rounded-xl shadow-sm border border-brand-border bg-white hover:bg-brand-bg',
+  sm: 'gap-1.5 text-xs px-3 py-1.5 min-h-11 raton:min-h-0 rounded-lg vidrio font-medium',
 };
 
 const DescargarHoja = ({ crearDatos, size = 'md', disabled = false }) => {

@@ -5,7 +5,7 @@
 //  con "Programar" activo, tocar un mes del renglón P lo pone o lo quita.
 // ─────────────────────────────────────────────
 
-import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CalendarCog, ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Search, X } from 'lucide-react';
 import { Button, Spinner } from '../ui';
 import useCronograma from '../../hooks/useCronograma';
@@ -14,14 +14,17 @@ import { descargarCronogramaExcel, imprimirCronograma } from '../../utils/cronog
 
 const TD = 'border-b border-r border-brand-border text-center';
 const MC = 'bg-[#1155CC] text-white font-semibold';
+// P y E quedan fijas junto al nombre al correr la tabla hacia el lado
+const PE = 'sticky left-36 md:left-48 z-10 bg-white text-brand-slate';
 const EJ = 'bg-[#00FF00] text-black font-semibold';
 
 const Fila = memo(({ f, anio, isAdmin, programando, onRegistrar, onPlan }) => {
   const registrable = isAdmin && f.item.estado !== 'De Baja';
+  const altoP = programando ? 'h-11 raton:h-7' : 'h-7'; // al programar con el dedo, casillas de 44 px
   const fuera = f.rango >= 4 ? 'bg-[#F4CCCC]' : 'bg-white';
   return (
     <tbody>
-      <tr className="h-7">
+      <tr className={altoP}>
         <td rowSpan={2} className={`${TD} text-brand-slate tabular-nums`}>{f.n}</td>
         <td rowSpan={2} className={`${TD} hidden md:table-cell font-mono whitespace-nowrap px-2 ${fuera}`}>{f.codigo}</td>
         <th scope="rowgroup" rowSpan={2} className={`${TD} sticky left-0 z-10 font-medium text-brand-ink ${fuera}`}>
@@ -33,14 +36,14 @@ const Fila = memo(({ f, anio, isAdmin, programando, onRegistrar, onPlan }) => {
             </button>
           ) : <span className="block px-2 py-1">{f.nombre}<span className="md:hidden block font-mono font-normal text-[11px] text-brand-slate">{f.codigo}</span></span>}
         </th>
-        <td className={`${TD} text-brand-slate`}><abbr title="Programado" className="no-underline">P</abbr></td>
+        <td className={`${TD} ${PE}`}><abbr title="Programado" className="no-underline">P</abbr></td>
         {MESES.map((m, i) => {
           const si = f.plan.includes(i + 1);
           return (
-            <td key={m} className={`${TD} p-0 h-7 ${si ? MC : programando ? 'bg-sky-50' : ''}`}>
+            <td key={m} className={`${TD} p-0 ${altoP} ${si ? MC : programando ? 'bg-sky-50' : ''}`}>
               {programando ? (
                 <button type="button" aria-pressed={si} aria-label={`${f.nombre}: programar en ${m}`} onClick={() => onPlan(f, i + 1)}
-                  className="block w-full h-7 hover:bg-[#1155CC]/20 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#B86E00]">{si ? 'MC' : ''}</button>
+                  className={`block w-full ${altoP} hover:bg-[#1155CC]/20 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#B86E00]`}>{si ? 'MC' : ''}</button>
               ) : si ? 'MC' : null}
             </td>
           );
@@ -50,7 +53,7 @@ const Fila = memo(({ f, anio, isAdmin, programando, onRegistrar, onPlan }) => {
         </td>
       </tr>
       <tr className="h-7">
-        <td className={`${TD} text-brand-slate`}><abbr title="Ejecutado" className="no-underline">E</abbr></td>
+        <td className={`${TD} ${PE}`}><abbr title="Ejecutado" className="no-underline">E</abbr></td>
         {MESES.map((m, i) => {
           const si = f.hechos.has(i + 1);
           const tocable = registrable && !programando && !si && !mesFuturo(anio, i + 1);
@@ -95,27 +98,39 @@ const CronogramaView = ({ db, isAdmin, items, puestos, archivados, onRegister, s
   };
   const pdf = () => { if (!imprimirCronograma(filas, anio)) showToast('El navegador bloqueó la ventana: permite las ventanas emergentes para este sitio.'); };
 
+  // Si la tabla no cabe a lo ancho, se abre con el mes en curso y los anteriores a la vista
+  const tablaRef = useRef(null);
+  useLayoutEffect(() => {
+    const caja = tablaRef.current;
+    if (!caja || loading || anio !== actual || caja.scrollWidth <= caja.clientWidth) return;
+    const mes = caja.querySelector('[data-mes-actual]');
+    if (mes) caja.scrollLeft = mes.offsetLeft + mes.offsetWidth - caja.clientWidth;
+  }, [loading, anio, actual]);
+
   const bloqueado = loading || incompleto; // no descargar un documento al que le falten datos
   const boton = 'flex items-center gap-1.5';
-  const flecha = 'w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg vidrio text-brand-slate hover:text-brand-ink disabled:opacity-40';
+  const flecha = 'w-11 h-11 raton:w-9 raton:h-9 flex items-center justify-center rounded-lg vidrio text-brand-slate hover:text-brand-ink disabled:opacity-40';
   return (
     <section aria-label={`Cronograma ${anio}`}>
       <div className="flex flex-wrap items-center gap-2 mb-3">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center sm:gap-1">
           <button type="button" aria-label="Año anterior" disabled={anio <= PRIMER_ANIO} onClick={() => setAnio(a => a - 1)} className={flecha}><ChevronLeft size={16} /></button>
           <p aria-live="polite" className="w-14 text-center text-lg font-bold tabular-nums text-brand-ink">{anio}</p>
           <button type="button" aria-label="Año siguiente" disabled={anio > actual} onClick={() => setAnio(a => a + 1)} className={flecha}><ChevronRight size={16} /></button>
         </div>
-        <div className="relative flex-1 basis-full sm:basis-56">
+        <div className="relative order-1 sm:order-none flex-1 basis-full sm:basis-64">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-gray pointer-events-none" aria-hidden="true" />
           <input value={term} onChange={e => setTerm(e.target.value)} placeholder="Buscar puesto, persona o Nº" aria-label="Buscar en el cronograma"
-            className="w-full bg-white border border-brand-border text-brand-ink placeholder-brand-gray pl-9 pr-11 h-11 sm:h-9 rounded-xl text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#B86E00]" />
+            className={`w-full bg-white border border-brand-border text-brand-ink placeholder-brand-gray pl-9 ${term ? 'pr-11' : 'pr-2'} h-11 raton:h-9 rounded-xl text-base raton:text-sm focus:outline-none focus:ring-2 focus:ring-[#B86E00]`} />
           {term && <button type="button" onClick={() => setTerm('')} aria-label="Limpiar búsqueda" className="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-9 flex items-center justify-center text-brand-gray hover:text-brand-ink"><X size={14} /></button>}
         </div>
-        <Button size="sm" variant="secondary" aria-pressed={soloFaltan} onClick={() => setSoloFaltan(v => !v)} className={soloFaltan ? '!bg-brand-ink !text-white' : ''}>Sin ejecutar · {loading ? '…' : resumen.faltan}</Button>
-        {isAdmin && <Button size="sm" variant="secondary" aria-pressed={programando} onClick={() => setProgramando(v => !v)} className={`${boton} ${programando ? '!bg-brand-ink !text-white' : ''}`}><CalendarCog size={14} aria-hidden="true" /> {programando ? 'Listo' : 'Programar'}</Button>}
-        <Button size="sm" variant="secondary" disabled={bloqueado || generando} onClick={excel} className={boton}>{generando ? <Spinner size="sm" /> : <FileSpreadsheet size={14} aria-hidden="true" />} Excel</Button>
-        <Button size="sm" variant="secondary" disabled={bloqueado} onClick={pdf} className={boton}><FileText size={14} aria-hidden="true" /> PDF</Button>
+        <Button size="sm" variant="secondary" aria-pressed={soloFaltan} onClick={() => setSoloFaltan(v => !v)} className={`order-2 sm:order-none flex-1 sm:flex-none ${soloFaltan ? '!bg-brand-ink !text-white' : ''}`}>Sin ejecutar · {loading ? '…' : resumen.faltan}</Button>
+        {isAdmin && <Button size="sm" variant="secondary" aria-pressed={programando} onClick={() => setProgramando(v => !v)} className={`order-2 sm:order-none flex-1 sm:flex-none justify-center ${boton} ${programando ? '!bg-brand-ink !text-white' : ''}`}><CalendarCog size={14} aria-hidden="true" /> {programando ? 'Listo' : 'Programar'}</Button>}
+        {/* En celular, junto al año: así los controles ocupan tres filas y no cinco */}
+        <div className="ml-auto sm:ml-0 flex items-center gap-2">
+        <Button size="sm" variant="secondary" disabled={bloqueado || generando} onClick={excel} className={boton}>{generando ? <Spinner size="sm" /> : <FileSpreadsheet size={14} className="hidden min-[360px]:block" aria-hidden="true" />} Excel</Button>
+        <Button size="sm" variant="secondary" disabled={bloqueado} onClick={pdf} className={boton}><FileText size={14} className="hidden min-[360px]:block" aria-hidden="true" /> PDF</Button>
+        </div>
       </div>
 
       {incompleto && <p role="alert" className="mb-3 text-sm text-rose-700">No se pudo leer todo el historial. Recarga la página antes de descargar.</p>}
@@ -125,7 +140,7 @@ const CronogramaView = ({ db, isAdmin, items, puestos, archivados, onRegister, s
             : `${resumen.programados} programados · ${resumen.ejecutados} ejecutados${isAdmin ? '. Toca un nombre, o un mes del renglón E, para registrar.' : ''}`}
       </p>
 
-      <div className="bg-white border border-brand-border rounded-2xl shadow-card overflow-auto max-h-[78vh] relative" tabIndex={0} role="region" aria-label="Tabla del cronograma">
+      <div className="bg-white border border-brand-border rounded-2xl shadow-card overflow-auto max-h-[78vh] relative" ref={tablaRef} tabIndex={0} role="region" aria-label="Tabla del cronograma">
         <table className="w-full min-w-[980px] md:min-w-[1240px] text-xs border-separate border-spacing-0">
           <caption className="sr-only">Cronograma de mantenimiento de equipos e infraestructura {anio}, F-MAN-01</caption>
           <thead className="sticky top-0 z-20 bg-white">
@@ -133,8 +148,8 @@ const CronogramaView = ({ db, isAdmin, items, puestos, archivados, onRegister, s
               <th scope="col" className={`${TD} w-10 font-semibold`}>Item</th>
               <th scope="col" className={`${TD} hidden md:table-cell w-28 font-semibold`}>Código</th>
               <th scope="col" className={`${TD} sticky left-0 z-10 bg-white w-36 md:w-48 font-semibold`}>Nombre del equipo</th>
-              <td className={`${TD} w-6`} />
-              {MESES.map(m => <th key={m} scope="col" className={`${TD} w-11 md:w-14 font-medium`}><abbr title={m} className="no-underline">{m.slice(0, 3)}</abbr></th>)}
+              <td className={`${TD} ${PE} w-6 min-w-6`} />
+              {MESES.map((m, i) => <th key={m} scope="col" data-mes-actual={i === new Date().getMonth() ? '' : undefined} className={`${TD} w-11 md:w-14 font-medium`}><abbr title={m} className="no-underline">{m.slice(0, 3)}</abbr></th>)}
               <th scope="col" className="border-b border-brand-border font-semibold px-3 text-left">Observaciones</th>
             </tr>
           </thead>

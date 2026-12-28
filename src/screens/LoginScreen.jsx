@@ -122,20 +122,20 @@ const LoginScreen = ({ onLogin, onGoogleLogin, onResetPassword, accessError, not
   };
 
   return (
-    <main className="min-h-screen bg-nav-tech flex items-center justify-center px-4 py-10 relative overflow-hidden">
+    <main className="min-h-screen bg-nav-tech flex items-center justify-center px-4 py-10 bajo:py-3 relative overflow-hidden">
       {/* Luz naranja de marca detrás de la tarjeta: profundidad sin recargar */}
       <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(520px_420px_at_50%_58%,rgba(230,142,0,0.16),transparent_70%)]" aria-hidden="true" />
 
       {/* Entrada escalonada: es lo primero que se ve de la sesión, y ocurre una sola vez */}
       <div className="w-full max-w-sm relative z-10 stagger-in">
-        <header className="text-center mb-7">
-          <span className="mx-auto mb-5 w-16 h-16 flex items-center justify-center rounded-2xl vidrio-oscuro shadow-[0_8px_24px_rgba(0,0,0,0.25)]">
+        <header className="text-center mb-7 bajo:mb-3">
+          <span className="mx-auto mb-5 w-16 h-16 bajo:hidden flex items-center justify-center rounded-2xl vidrio-oscuro shadow-[0_8px_24px_rgba(0,0,0,0.25)]">
             <img src={LOGO_URL} alt="Betrmedia" width="40" height="40" className="h-10 w-10 object-contain" />
           </span>
-          <h1 className="text-[1.75rem] leading-tight font-bold text-white text-balance">
+          <h1 className="text-[1.75rem] bajo:text-xl leading-tight font-bold text-white text-balance">
             Bienvenido a <span className="whitespace-nowrap tracking-wide">BETR MEDIA TECH</span>
           </h1>
-          <p className="text-white/70 text-[0.9375rem] mt-2 leading-relaxed text-pretty">
+          <p className="text-white/70 text-[0.9375rem] mt-2 leading-relaxed text-pretty bajo:hidden">
             Gestiona, consulta y realiza seguimiento a los activos tecnológicos y solicitudes de soporte de nuestra compañía desde un solo lugar.
           </p>
         </header>
@@ -168,9 +168,9 @@ const LoginScreen = ({ onLogin, onGoogleLogin, onResetPassword, accessError, not
           </div>
         )}
 
-        <section aria-labelledby="login-google" className="bg-white/[0.95] backdrop-blur-xl border border-white/50 rounded-2xl p-6 sm:p-7 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_24px_60px_rgba(0,0,0,0.35)]">
+        <section aria-labelledby="login-google" className="bg-white/[0.95] backdrop-blur-xl border border-white/50 rounded-2xl p-6 sm:p-7 bajo:p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_24px_60px_rgba(0,0,0,0.35)]">
           <h2 id="login-google" className="text-base font-semibold text-brand-ink">Colaboradores</h2>
-          <p className="text-sm text-brand-slate mt-1 mb-5">Usa tu cuenta de Google <span className="whitespace-nowrap">@{COMPANY_DOMAIN}</span>.</p>
+          <p className="text-sm text-brand-slate mt-1 mb-5 bajo:mb-3">Usa tu cuenta de Google <span className="whitespace-nowrap">@{COMPANY_DOMAIN}</span>.</p>
 
           <button type="button" onClick={handleGoogle} disabled={googleBusy || loading} aria-busy={googleBusy}
             className="w-full flex items-center justify-center gap-3 vidrio-tinta font-semibold h-12 rounded-xl transition disabled:cursor-wait">

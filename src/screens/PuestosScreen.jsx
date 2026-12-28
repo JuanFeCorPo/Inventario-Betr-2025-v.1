@@ -51,22 +51,22 @@ const FilaPuesto = ({ puesto, equipos, onOpen }) => {
     : r.faltan.length ? { txt: textoFaltan(r.faltan), cls: 'text-amber-800' }
       : r.vencido ? { txt: 'Mant. vencido', cls: 'text-rose-700 font-medium' }
         : r.mant ? { txt: `Mant. ${formatFecha(r.mant.proximaFecha)}`, cls: 'text-brand-gray' }
-          : { txt: equipos.length ? `${equipos.length} equipos` : 'Puesto vacío', cls: 'text-brand-gray' };
+          : { txt: equipos.length ? `${equipos.length} equipo${equipos.length === 1 ? '' : 's'}` : 'Puesto vacío', cls: 'text-brand-gray' };
 
   return (
     <li>
       <button type="button" onClick={onOpen} aria-label={`${puesto.nombre}. ${estado.txt}`}
-        className="w-full text-left grid grid-cols-[1fr_auto] md:grid-cols-[minmax(0,1.6fr)_110px_auto_150px_16px] items-center gap-x-4 gap-y-1.5 px-4 py-3 hover:bg-brand-bg/70 focus-visible:bg-brand-bg/70 transition-colors">
+        className="w-full text-left grid grid-cols-[1fr_auto] lg:grid-cols-[minmax(0,1.6fr)_110px_auto_150px_16px] items-center gap-x-4 gap-y-1.5 px-4 py-3 hover:bg-brand-bg/70 focus-visible:bg-brand-bg/70 transition-colors">
         <span className="min-w-0">
-          <span className="block text-sm font-semibold text-brand-ink truncate" title={puesto.nombre}>{puesto.nombre}</span>
+          <span className="block text-sm font-semibold text-brand-ink leading-snug line-clamp-2 break-words" title={puesto.nombre}>{puesto.nombre}</span>
           <span className="block text-xs text-brand-gray truncate">{personas || 'Sin persona asignada'}</span>
         </span>
-        <span className="hidden md:block font-mono text-xs text-brand-slate truncate">{r.principal?.numeroInventario ?? '—'}</span>
-        <span className="col-span-2 md:col-span-1 row-start-2 md:row-start-auto"><TiraCasillas equipos={equipos} /></span>
-        <span className={`row-start-1 col-start-2 md:row-start-auto md:col-start-auto text-xs text-right md:text-left flex items-center justify-end md:justify-start gap-1 ${estado.cls}`}>
+        <span className="hidden lg:block font-mono text-xs text-brand-slate truncate">{r.principal?.numeroInventario ?? '—'}</span>
+        <span className="col-span-2 lg:col-span-1 row-start-2 lg:row-start-auto"><TiraCasillas equipos={equipos} /></span>
+        <span className={`row-start-1 col-start-2 lg:row-start-auto lg:col-start-auto text-xs text-right lg:text-left flex items-center justify-end lg:justify-start gap-1 ${estado.cls}`}>
           {estado.icon && <AlertTriangle size={12} aria-hidden="true" />}<span className="truncate">{estado.txt}</span>
         </span>
-        <ChevronRight size={16} className="hidden md:block text-brand-gray" aria-hidden="true" />
+        <ChevronRight size={16} className="hidden lg:block text-brand-gray" aria-hidden="true" />
       </button>
     </li>
   );
@@ -82,7 +82,7 @@ const FilaArchivado = ({ puesto, equipos, onOpen }) => {
       <button type="button" onClick={onOpen} aria-label={`${puesto.nombre}, archivado${cuando ? ` el ${cuando}` : ''}. Abrir hoja de vida`}
         className="w-full grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.4fr)_120px_minmax(0,1.6fr)_16px] items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-brand-bg/70 transition-colors">
         <span className="min-w-0">
-          <span className="block text-sm font-semibold text-brand-ink truncate" title={puesto.nombre}>{puesto.nombre}</span>
+          <span className="block text-sm font-semibold text-brand-ink leading-snug line-clamp-2 break-words" title={puesto.nombre}>{puesto.nombre}</span>
           <span className="block text-xs text-brand-gray truncate">{grupoDe(puesto).nombre} · {puesto.area}</span>
         </span>
         <span className="hidden md:block font-mono text-xs text-brand-slate truncate">{principal?.numeroInventario ?? '—'}</span>
@@ -186,7 +186,7 @@ const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
     <div className="min-h-screen bg-brand-bg font-sans">
       <div className="fixed inset-0 bg-glow pointer-events-none" />
       {/* En pantallas grandes se usa el ancho: lista en dos columnas y hoja más amplia */}
-      <main className="relative z-10 max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="relative z-10 max-w-[1400px] 2xl:max-w-[1600px] min-[2200px]:max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {selected ? (
           <HojaDeVida key={selected.id} db={db} puesto={selected} equipos={equiposPorPuesto.get(selected.id) ?? []}
             items={items} puestos={puestos} isAdmin={isAdmin} actions={actions} onBack={volver} onEliminado={handleEliminado} onArchivado={handleArchivado} />
@@ -195,13 +195,13 @@ const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
             <header className="flex items-center justify-between gap-4 mb-5">
               <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                 {onBack && <button onClick={onBack} aria-label="Volver al inventario" title="Volver al inventario"
-                  className="w-10 h-10 flex items-center justify-center vidrio rounded-xl transition text-brand-slate hover:text-brand-ink flex-shrink-0">
+                  className="w-11 h-11 raton:w-10 raton:h-10 flex items-center justify-center vidrio rounded-xl transition text-brand-slate hover:text-brand-ink flex-shrink-0">
                   <ArrowLeft size={18} />
                 </button>}
                 <div className="min-w-0">
                   <h1 className="text-xl font-bold text-brand-ink">Puestos de trabajo</h1>
-                  <p className="text-xs text-brand-gray mt-0.5 truncate">
-                    {loading ? 'Cargando…' : `${puestos.length} puestos · la hoja de vida de cada uno, al día con el inventario`}
+                  <p className="text-xs text-brand-gray mt-0.5">
+                    {loading ? 'Cargando…' : `${puestos.length} puesto${puestos.length === 1 ? '' : 's'} · la hoja de vida de cada uno, al día con el inventario`}
                   </p>
                 </div>
               </div>
@@ -209,12 +209,12 @@ const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
                 <div className="flex items-center gap-2 flex-shrink-0">
                   {puedeImportar && (
                     <button onClick={() => setImportarOpen(true)} aria-label="Importar hojas de vida" title="Importar hojas de vida"
-                      className="flex items-center gap-2 vidrio text-brand-slate hover:text-brand-ink text-sm font-medium px-3 h-10 rounded-xl transition">
+                      className="flex items-center justify-center gap-2 min-w-11 vidrio text-brand-slate hover:text-brand-ink text-sm font-medium px-3 h-11 raton:h-10 rounded-xl transition">
                       <FileUp size={15} /> <span className="hidden sm:inline">Importar hojas de vida</span>
                     </button>
                   )}
                   <button onClick={() => setNuevoOpen(true)} aria-label="Nuevo puesto"
-                    className="flex items-center gap-2 vidrio-naranja text-sm font-semibold px-3 sm:px-4 h-10 rounded-xl transition">
+                    className="flex items-center justify-center gap-2 min-w-11 vidrio-naranja text-sm font-semibold px-3 sm:px-4 h-11 raton:h-10 rounded-xl transition">
                     <Plus size={15} /> <span className="hidden sm:inline">Nuevo puesto</span>
                   </button>
                 </div>
@@ -235,23 +235,23 @@ const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
               </div>
             ) : (
               <>
-                <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-5">
-                  <div className="relative flex-1 sm:max-w-md">
+                <div className="flex flex-col md:flex-row md:items-center gap-3 mb-5">
+                  <div className="relative flex-1 md:max-w-md">
                     <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-gray pointer-events-none" aria-hidden="true" />
                     <input value={term} onChange={e => setTerm(e.target.value)} placeholder="Buscar puesto, persona o Nº"
                       aria-label="Buscar puesto, persona, equipo de trabajo o Nº de inventario"
-                      className="w-full bg-white border border-brand-border text-brand-ink placeholder-brand-gray pl-9 pr-9 h-10 rounded-xl text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition shadow-sm" />
+                      className={`w-full bg-white border border-brand-border text-brand-ink placeholder-brand-gray pl-9 ${term ? 'pr-12' : 'pr-2'} h-11 raton:h-10 rounded-xl text-base raton:text-sm focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition shadow-sm`} />
                     {term && (
                       <button type="button" onClick={() => setTerm('')} aria-label="Limpiar búsqueda"
-                        className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-brand-gray hover:text-brand-ink">
+                        className="absolute right-0 raton:right-1 top-1/2 -translate-y-1/2 w-11 h-11 raton:w-8 raton:h-8 flex items-center justify-center rounded-lg text-brand-gray hover:text-brand-ink">
                         <X size={14} />
                       </button>
                     )}
                   </div>
-                  <div role="radiogroup" aria-label="Mostrar" onKeyDown={teclasRadio} className="flex gap-1 p-1 vidrio rounded-xl w-full sm:w-fit">
+                  <div role="radiogroup" aria-label="Mostrar" onKeyDown={teclasRadio} className="flex gap-1 p-1 vidrio rounded-xl w-full md:w-fit">
                     {[['todos', `Todos · ${puestos.length}`], ['pendientes', `Pendientes · ${pendientes.size}`], ['archivados', `Archivados · ${archivados.length}`]].map(([v, label]) => (
                       <button key={v} type="button" role="radio" aria-checked={vista === v} tabIndex={tabRadio(vista === v)} onClick={() => setVista(v)}
-                        className={`h-11 sm:h-8 px-1.5 sm:px-3 flex-auto justify-center rounded-lg text-[13px] sm:text-sm font-medium transition whitespace-nowrap flex items-center gap-1.5 ${vista === v ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>
+                        className={`h-11 raton:h-8 px-0.5 min-[360px]:px-1.5 sm:px-3 flex-auto justify-center rounded-lg text-xs min-[360px]:text-[13px] sm:text-sm font-medium transition whitespace-nowrap flex items-center gap-1.5 ${vista === v ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>
                         {v === 'archivados' && <Archive size={13} className="hidden sm:block" aria-hidden="true" />}{label}
                       </button>
                     ))}
@@ -289,16 +289,16 @@ const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
                 {vista !== 'archivados' && areas.map(({ area, grupos }) => (
                   <section key={area} className="mb-8" aria-labelledby={`area-${area}`}>
                     <h2 id={`area-${area}`} className="text-xs font-semibold text-brand-slate uppercase tracking-wider mb-3">
-                      {area} <span className="text-brand-gray font-normal normal-case tracking-normal">· {grupos.reduce((s, g) => s + g.puestos.length, 0)} puestos</span>
+                      {area} <span className="text-brand-gray font-normal normal-case tracking-normal">· {grupos.reduce((s, g) => s + g.puestos.length, 0)} puesto{grupos.length === 1 && grupos[0].puestos.length === 1 ? '' : 's'}</span>
                     </h2>
-                    <div className="2xl:columns-2 2xl:gap-4">
+                    <div className={grupos.length > 1 ? '2xl:columns-2 2xl:gap-4' : ''}>
                       {grupos.map(g => {
                         const pend = g.puestos.filter(p => pendientes.has(p.id)).length;
                         return (
                           <section key={g.nombre} aria-label={g.nombre} className="bg-white border border-brand-border rounded-2xl shadow-card overflow-clip mb-3 2xl:mb-4 break-inside-avoid">
                             <header className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-brand-border bg-brand-bg/50">
-                              <h3 className="text-sm font-semibold text-brand-ink truncate">{g.nombre}</h3>
-                              <span className="text-xs text-brand-gray whitespace-nowrap tabular-nums">
+                              <h3 className="text-sm font-semibold text-brand-ink min-w-0 break-words">{g.nombre}</h3>
+                              <span className="text-xs text-brand-gray text-right tabular-nums">
                                 {g.puestos.length} puesto{g.puestos.length === 1 ? '' : 's'}
                                 {pend > 0 && <span className="text-amber-800"> · {pend} con pendientes</span>}
                               </span>

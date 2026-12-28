@@ -15,8 +15,8 @@ import { equiposDelPuesto, resumenPuesto, textoFaltan, ubicacionEquipo } from '.
 import { getMaintenanceInfo } from '../../utils/maintenance';
 import { EstadoTicket } from '../tickets/TicketUI';
 
-const Bloque = ({ titulo, icon: Icon, total, detalle, accion, onAccion, children, id }) => (
-  <section aria-labelledby={id} className="bg-white border border-brand-border rounded-2xl shadow-card flex flex-col min-w-0">
+const Bloque = ({ titulo, icon: Icon, total, detalle, accion, onAccion, children, id, className = '' }) => (
+  <section aria-labelledby={id} className={`bg-white border border-brand-border rounded-2xl shadow-card flex flex-col min-w-0 ${className}`}>
     <header className="flex items-center gap-2.5 px-4 pt-4 pb-3">
       <span className="w-8 h-8 flex items-center justify-center rounded-lg bg-brand-bg text-brand-slate flex-shrink-0" aria-hidden="true"><Icon size={16} /></span>
       <div className="min-w-0 flex-1">
@@ -27,7 +27,7 @@ const Bloque = ({ titulo, icon: Icon, total, detalle, accion, onAccion, children
     </header>
     <div className="flex-1">{children}</div>
     <button type="button" onClick={onAccion}
-      className="flex items-center justify-between gap-2 px-4 py-2.5 border-t border-brand-border text-sm font-medium text-brand-ember hover:bg-brand-bg/60 rounded-b-2xl transition-colors">
+      className="flex items-center justify-between gap-2 px-4 py-2.5 min-h-11 raton:min-h-0 border-t border-brand-border text-sm font-medium text-brand-ember hover:bg-brand-bg/60 rounded-b-2xl transition-colors">
       {accion} <ChevronRight size={15} aria-hidden="true" />
     </button>
   </section>
@@ -110,8 +110,8 @@ const HoyBand = ({ db, user, items, loading, onNavigate, onAviso }) => {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
-      <Bloque id="hoy-solicitudes" titulo="Tickets" icon={MessageSquareWarning} total={abiertas.length}
+    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
+      <Bloque id="hoy-solicitudes" className="md:col-span-2 xl:col-span-1" titulo="Tickets" icon={MessageSquareWarning} total={abiertas.length}
         detalle={cargandoTickets ? 'Cargando…' : abiertas.length === 0 ? 'Nada pendiente' : bloquean ? `${bloquean} no ${bloquean === 1 ? 'puede' : 'pueden'} trabajar · ${sinTomar} sin tomar` : `${sinTomar} sin tomar`}
         accion={abiertas.length > 3 ? `Ver los ${abiertas.length}` : 'Ir a tickets'} onAccion={() => onNavigate('solicitudes')}>
         {cargandoTickets ? <Cargando /> : abiertas.length === 0 ? <Calma texto="Sin tickets pendientes." /> : (
@@ -124,14 +124,14 @@ const HoyBand = ({ db, user, items, loading, onNavigate, onAviso }) => {
                     ? <AlertOctagon size={15} className="text-rose-600 flex-shrink-0" aria-label="No puede trabajar" role="img" />
                     : <span className="w-[15px] flex-shrink-0" aria-hidden="true" />}
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-brand-ink truncate">{tituloTicket(t)}</span>
-                    <span className="block text-xs text-brand-gray truncate">{t.creadoPor?.nombre}{t.puestoNombre ? ` · ${t.puestoNombre}` : ''} · {haceCuanto(t.creadoAt)}</span>
+                    <span className="block text-sm font-medium text-brand-ink leading-snug line-clamp-2 break-words">{tituloTicket(t)}</span>
+                    <span className="block text-xs text-brand-gray line-clamp-2 break-words">{t.creadoPor?.nombre}{t.puestoNombre ? ` · ${t.puestoNombre}` : ''} · <span className="whitespace-nowrap">{haceCuanto(t.creadoAt)}</span></span>
                   </span>
                 </button>
                 {isAdmin && t.estado === 'recibido' ? (
                   <button type="button" onClick={(e) => handleTomar(e, t)} disabled={tomando === t.id}
                     aria-label={`Tomar el ticket de ${t.creadoPor?.nombre ?? ''}`}
-                    className="flex items-center gap-1.5 h-11 sm:h-8 px-2.5 rounded-lg text-xs font-semibold vidrio-naranja transition flex-shrink-0 disabled:opacity-60">
+                    className="flex items-center gap-1.5 h-11 raton:h-8 px-2.5 rounded-lg text-xs font-semibold vidrio-naranja transition flex-shrink-0 disabled:opacity-60">
                     {tomando === t.id ? <Spinner size="sm" tone="dark" /> : <Hand size={13} aria-hidden="true" />} Tomar
                   </button>
                 ) : <EstadoTicket estado={t.estado} />}

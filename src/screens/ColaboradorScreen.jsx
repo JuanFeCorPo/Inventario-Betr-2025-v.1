@@ -285,7 +285,7 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
               <img src={LOGO_URL} alt="" className="h-6 w-auto object-contain" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-sm sm:text-[15px] font-bold tracking-[0.08em] leading-tight truncate">BETR MEDIA TECH</span>
+              <span className="block text-[13px] sm:text-[15px] font-bold tracking-[0.04em] sm:tracking-[0.08em] leading-tight">BETR MEDIA TECH</span>
               <span className="hidden sm:block text-[11px] text-white/60 leading-tight">Activos y soporte de T.I.</span>
             </span>
             <span className="hidden sm:block min-w-0 text-right">
@@ -305,7 +305,7 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
               <p className="text-sm sm:text-base text-white/70 mt-1.5 max-w-xl text-pretty">¿Algo no funciona? Cuéntale a T.I. y sigue aquí cómo va.</p>
               {permiso === 'default' && (
                 <button type="button" onClick={activarAvisos}
-                  className="mt-3 inline-flex items-center gap-2 h-9 px-3 rounded-xl text-xs font-medium vidrio-oscuro transition">
+                  className="mt-3 inline-flex items-center gap-2 h-11 raton:h-9 px-3 rounded-xl text-xs font-medium vidrio-oscuro transition">
                   <BellRing size={14} className="text-brand-amber" aria-hidden="true" /> Avisarme cuando T.I. responda
                 </button>
               )}
@@ -332,7 +332,7 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
               </span>
             </p>
             <button type="button" onClick={() => setAbiertoId(conRespuesta[0].id)}
-              className="flex items-center gap-1.5 vidrio-naranja text-sm font-semibold px-4 h-10 rounded-xl transition flex-shrink-0">
+              className="flex items-center gap-1.5 vidrio-naranja text-sm font-semibold px-4 h-11 raton:h-10 rounded-xl transition flex-shrink-0">
               Ver respuesta
             </button>
           </div>

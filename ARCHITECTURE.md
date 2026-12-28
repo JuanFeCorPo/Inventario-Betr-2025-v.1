@@ -42,7 +42,7 @@ src/
 │   ├── MaintenanceScreen.jsx    # Mantenimientos preventivos (Laptops/CPU)
 │   └── ConfigErrorScreen.jsx
 ├── components/
-│   ├── ui/index.jsx          # Átomos: Modal, Button, Input, Select, Dropdown, StatusBadge…
+│   ├── ui/index.jsx          # Átomos: Modal, Button, Input, Select, Dropdown, StatusBadge… (Modal y ToastHost van en el <body>)
 │   ├── AlertsBell.jsx         # Icono de notificaciones (dropdown) en el header
 │   ├── CategoryChart.jsx      # Donut de distribución por categoría
 │   ├── HistoryTimeline.jsx    # Línea de tiempo de trazabilidad
@@ -236,6 +236,7 @@ firebase deploy --only firestore:indexes
 
 ## 6. Patrones de desarrollo establecidos
 
+- **Pantallas y tacto** (`tailwind.config.js`): los controles miden 44 px y solo se encogen con la variante `raton:` (hay ratón), no con `sm:`; `bajo:` es para celular acostado. Hasta `lg` las pestañas van abajo (`AppShell`), y todo lo fijo abajo se corre con ellas.
 - **Toda la lógica de negocio no trivial vive en `utils/` como funciones puras**, con su archivo `*.test.js` al lado (Vitest, `environment: 'node'`, sin jsdom). Los hooks son delgados: solo hablan con Firestore y delegan el cálculo a `utils/`.
 - **Historial "sintético" en la creación:** para no requerir permiso de escritura en `historial` al crear (que sería admin-only), la primera entrada de trazabilidad se calcula al vuelo desde `createdAt`/`addedByEmail`, nunca se persiste.
 - **Alertas y exclusiones se recalculan en vivo**, nunca se guardan como campo derivado — evita que queden desincronizadas.

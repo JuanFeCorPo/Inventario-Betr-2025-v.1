@@ -4,6 +4,7 @@
 // ─────────────────────────────────────────────
 
 import { useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, ChevronDown, Sparkles } from 'lucide-react';
 import { ESTADO_STYLES, STATUS_DOT } from '../../config/constants';
 import { usePresence, useEscape, usePopover, useScrollLock, candidatosDeFoco, recordarOrigen, devolverFoco } from '../../hooks/usePopover';
@@ -59,19 +60,24 @@ export const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
 
   if (!mounted) return null;
   const sizes = { sm: 'max-w-md', md: 'max-w-2xl', lg: 'max-w-4xl' };
-  return (
+  // En el <body>: dentro de una pantalla quedaría bajo el encabezado y la barra de pestañas.
+  // Título y cerrar siguen a la vista al bajar por el formulario.
+  return createPortal(
     <div data-state={isOpen ? 'open' : 'closed'}
-      className="modal-overlay fixed inset-0 bg-brand-ink/50 backdrop-blur-sm flex justify-center items-center z-50 p-4 sm:p-8">
+      className="modal-overlay fixed inset-0 bg-brand-ink/50 backdrop-blur-sm flex justify-center items-center z-50 p-4 sm:p-8 bajo:!p-2">
       <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onKeyDown={trapTab}
-        className={`modal-panel bg-white rounded-2xl shadow-2xl p-5 sm:p-8 w-full ${sizes[size]} max-h-[85vh] overflow-y-auto relative outline-none`}>
-        <button onClick={onClose} aria-label="Cerrar"
-          className="absolute top-2.5 right-2.5 w-11 h-11 sm:top-4 sm:right-4 sm:w-8 sm:h-8 flex items-center justify-center vidrio text-brand-gray hover:text-brand-ink transition rounded-lg">
-          <X size={20} />
-        </button>
-        <h2 className="text-xl font-bold mb-6 pr-10 text-brand-ink">{title}</h2>
+        className={`modal-panel bg-white rounded-2xl shadow-2xl px-5 sm:px-8 pb-5 sm:pb-8 w-full ${sizes[size]} max-h-[85vh] bajo:max-h-[calc(100dvh-1rem)] overflow-y-auto scroll-pt-20 scroll-pb-24 bajo:scroll-pt-14 bajo:scroll-pb-16 relative outline-none`}>
+        <header className="sticky top-0 z-20 -mx-5 sm:-mx-8 px-5 sm:px-8 pt-4 sm:pt-6 pb-3 mb-3 bajo:!pt-1.5 bajo:!pb-1.5 bajo:mb-1 bg-white rounded-t-2xl flex items-center justify-between gap-3">
+          <h2 className="min-w-0 text-xl bajo:text-lg font-bold leading-tight text-brand-ink">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Cerrar"
+            className="-mr-2 sm:-mr-3 w-11 h-11 raton:w-8 raton:h-8 flex-shrink-0 flex items-center justify-center vidrio text-brand-gray hover:text-brand-ink transition rounded-lg">
+            <X size={20} />
+          </button>
+        </header>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 
@@ -101,9 +107,9 @@ export const FormError = ({ children, className = '' }) => (
 
 // ── Barra de acciones del formulario: siempre a la vista al desplazar ──
 export const FormActions = ({ children, error }) => (
-  <div data-form-actions className="sticky bottom-0 -mx-5 sm:-mx-8 mt-6 px-5 sm:px-8 py-4 bg-white border-t border-brand-border rounded-b-2xl">
+  <div data-form-actions className="sticky bottom-0 -mx-5 sm:-mx-8 mt-6 z-10 px-5 sm:px-8 py-3 sm:py-4 bajo:!py-2 bg-white border-t border-brand-border rounded-b-2xl">
     {error && <FormError className="mb-3">{error}</FormError>}
-    <div className="flex flex-wrap justify-end gap-2 sm:gap-3 max-sm:[&>*]:flex-auto max-sm:[&>*]:justify-center">{children}</div>
+    <div className="flex flex-wrap max-sm:flex-wrap-reverse justify-end gap-2 sm:gap-3 max-sm:[&>*]:flex-auto max-sm:[&>*]:justify-center max-sm:[&>*]:px-3 max-sm:[&>*]:whitespace-nowrap">{children}</div>
   </div>
 );
 
@@ -148,7 +154,7 @@ export const Initials = ({ name }) => {
   if (!name) {
     return <span className="italic text-xs text-brand-gray">Sin asignar</span>;
   }
-  const words = name.split(' ').filter(Boolean);
+  const words = name.split(' ').filter(w => /^\p{L}/u.test(w)); // "Oficina #3" → OF, no O#
   const ini = (words.length > 1 ? words.slice(0, 2).map(w => w[0]).join('') : name.trim().slice(0, 2)).toUpperCase();
   return (
     <span className="flex items-center gap-2 min-w-0 max-w-full" title={name}>
@@ -215,7 +221,7 @@ export const Button = ({ variant = 'primary', size = 'md', className = '', child
     warning:   'vidrio-naranja font-semibold',
     ghost:     'vidrio text-brand-slate hover:text-brand-ink',
   };
-  const sizes = { md: 'px-5 py-2.5', sm: 'px-3 py-2 min-h-11 sm:min-h-0 text-xs' };
+  const sizes = { md: 'px-5 py-2.5', sm: 'px-3 py-2 min-h-11 raton:min-h-0 text-xs' };
   return (
     <button className={`${sizes[size]} rounded-xl transition disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none ${variants[variant]} ${className}`} {...props}>
       {children}
@@ -233,7 +239,7 @@ export const Dropdown = ({ value, onChange, options, label: prefix }) => {
   return (
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setOpen(p => !p)} aria-expanded={open} aria-label={prefix ? `${prefix}: ${label}` : undefined}
-        className="flex items-center justify-between gap-3 min-w-[160px] vidrio text-brand-ink text-sm px-4 py-2.5 rounded-xl transition focus:outline-none focus:ring-2 focus:ring-brand-orange/40">
+        className="flex items-center justify-between gap-3 min-w-[160px] min-h-11 raton:min-h-0 vidrio text-brand-ink text-sm px-4 py-2.5 rounded-xl transition focus:outline-none focus:ring-2 focus:ring-brand-orange/40">
         <span className="truncate">{prefix && <span className="text-brand-gray">{prefix}: </span>}{label}</span>
         <ChevronDown size={14} className={`text-brand-gray transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
       </button>
@@ -270,22 +276,23 @@ export const ToastHost = ({ toast, onDismiss }) => {
   const visible = usePresence(!!toast, 140);
   const t = toast ?? ultimo.current;
   if (!visible || !t) return null;
-  return (
-    <div className="fixed bottom-20 sm:bottom-4 inset-x-0 z-[60] flex justify-center px-4 pointer-events-none">
+  return createPortal(
+    <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] bajo:bottom-16 lg:bottom-4 inset-x-0 z-[60] flex justify-center px-4 pointer-events-none">
       <div key={t.id} role="status" aria-live="polite"
         className={`pointer-events-auto flex items-center gap-1 bg-brand-ink text-white text-sm pl-4 pr-1.5 py-1.5 rounded-xl shadow-xl max-w-full ${toast ? 'animate-reveal' : 'animate-toast-out'}`}>
         <span className="py-1.5 pr-2 min-w-0 text-pretty">{t.message}</span>
         {t.action && (
           <button type="button" onClick={() => { t.action.onClick(); onDismiss(); }}
-            className="text-brand-yellow font-semibold px-2.5 py-1.5 rounded-lg hover:bg-white/10 transition-colors">
+            className="text-brand-yellow font-semibold px-2.5 py-1.5 min-h-11 raton:min-h-0 rounded-lg hover:bg-white/10 transition-colors">
             {t.action.label}
           </button>
         )}
         <button type="button" onClick={onDismiss} aria-label="Cerrar aviso"
-          className="p-1.5 rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition-colors">
+          className="p-1.5 min-w-11 min-h-11 raton:min-w-0 raton:min-h-0 flex items-center justify-center rounded-lg text-white/70 hover:text-white hover:bg-white/10 transition-colors">
           <X size={14} />
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

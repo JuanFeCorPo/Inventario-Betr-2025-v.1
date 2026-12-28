@@ -1,4 +1,6 @@
 /** @type {import('tailwindcss').Config} */
+import plugin from 'tailwindcss/plugin';
+
 export default {
   // Los :hover solo aplican con puntero real (en celular no quedan "pegados" tras tocar)
   future: { hoverOnlyWhenSupported: true },
@@ -42,5 +44,13 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // Los controles miden 44 px y solo se encogen donde hay ratón: una tableta o un celular
+    // acostado también son "anchos", así que el tamaño no puede depender de sm:.
+    // bajo: pantallas de poca altura (celular acostado).
+    plugin(({ addVariant }) => {
+      addVariant('raton', '@media (min-width: 640px) and (pointer: fine)');
+      addVariant('bajo', '@media (max-height: 500px)');
+    }),
+  ],
 }

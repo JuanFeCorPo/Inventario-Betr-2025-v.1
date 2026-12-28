@@ -83,6 +83,23 @@ export const usePopover = () => {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, [open]);
+  // Menús (role="menu"): flechas, Inicio y Fin recorren las opciones
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => {
+      const menu = ref.current?.querySelector('[role="menu"]');
+      if (!menu || !ref.current.contains(document.activeElement) || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+      const opciones = [...menu.querySelectorAll('[role="menuitem"]:not([disabled])')].filter(o => o.offsetParent);
+      const i = opciones.indexOf(document.activeElement);
+      const n = opciones.length;
+      const j = { ArrowDown: (i + 1) % n, ArrowUp: i < 0 ? n - 1 : (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
+      if (j === undefined || !n) return;
+      e.preventDefault();
+      opciones[j].focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
   useEffect(() => { if (ref.current) ref.current.dataset.popover = ''; });
   useEscape(open, () => {
     if (ref.current?.contains(document.activeElement)) ref.current.querySelector('button')?.focus();

@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, MessageSquareWarning, Monitor, Package, X } from 'lucide-react';
-import { StatusDot } from '../ui';
+import { Button, StatusDot } from '../ui';
 import { usePresence, useEscape, useScrollLock, candidatosDeFoco, devolverFoco } from '../../hooks/usePopover';
 import { buscarTodo } from '../../utils/buscar';
 
@@ -15,6 +15,7 @@ const Panel = ({ datos, cargando, onElegir, onClose, onVerEquipos }) => {
   const [term, setTerm] = useState('');
   const [activo, setActivo] = useState(0);
   const listaRef = useRef(null);
+  const entradaRef = useRef(null);
   const grupos = useMemo(() => buscarTodo(term, datos), [term, datos]);
   const planos = useMemo(() => grupos.flatMap(g => g.resultados.map(r => ({ ...r, tipo: g.tipo }))), [grupos]);
   const indice = Math.min(activo, Math.max(planos.length - 1, 0));
@@ -33,10 +34,10 @@ const Panel = ({ datos, cargando, onElegir, onClose, onVerEquipos }) => {
     <>
       <div className="relative border-b border-brand-border">
         <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-brand-gray pointer-events-none" aria-hidden="true" />
-        <input autoFocus value={term} onChange={e => { setTerm(e.target.value); setActivo(0); }} onKeyDown={onKeyDown}
+        <input ref={entradaRef} autoFocus value={term} onChange={e => { setTerm(e.target.value); setActivo(0); }} onKeyDown={onKeyDown}
           role="combobox" aria-expanded={planos.length > 0} aria-controls="buscador-lista" aria-autocomplete="list"
           aria-activedescendant={planos.length ? `buscador-${indice}` : undefined}
-          aria-label="Buscar equipo, puesto, persona o ticket" placeholder="Equipo, puesto, persona o ticket" autoComplete="off"
+          aria-label="Buscar equipo, puesto, persona o ticket" placeholder="Equipo, persona o ticket" autoComplete="off"
           className="w-full h-14 pl-11 pr-14 text-base text-brand-ink placeholder-brand-gray bg-transparent rounded-t-2xl focus:outline-none" />
         <button type="button" onClick={onClose} aria-label="Cerrar buscador"
           className="absolute right-1.5 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center rounded-lg text-brand-gray hover:text-brand-ink">
@@ -64,7 +65,7 @@ const Panel = ({ datos, cargando, onElegir, onClose, onVerEquipos }) => {
                     className={`flex items-center gap-3 mx-1.5 px-2.5 min-h-[48px] py-1.5 rounded-lg cursor-pointer ${sel ? 'bg-brand-bg' : ''}`}>
                     <Icon size={16} className="text-brand-slate flex-shrink-0" aria-hidden="true" />
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-medium text-brand-ink truncate">{r.titulo}</span>
+                      <span className="block text-sm font-medium text-brand-ink leading-snug line-clamp-2 break-words">{r.titulo}</span>
                       <span className="block text-xs text-brand-gray truncate">{r.detalle || 'Sin asignar'}{r.archivado ? ' · Archivado' : ''}</span>
                     </span>
                     <span className="flex flex-col items-end gap-0.5 flex-shrink-0">
@@ -78,9 +79,12 @@ const Panel = ({ datos, cargando, onElegir, onClose, onVerEquipos }) => {
           );
         })}
         {planos.length === 0 && (
-          <p className="px-4 py-8 text-sm text-brand-gray text-center">
-            {cargando ? 'Cargando el inventario…' : term.trim() ? `Nada coincide con «${term.trim()}».` : 'Escribe un nombre, un Nº de inventario, un serial o una persona.'}
-          </p>
+          <div className="px-4 py-8 text-sm text-brand-gray text-center">
+            <p className="break-words">{cargando ? 'Cargando el inventario…' : term.trim() ? `Nada coincide con «${term.trim()}». Prueba con menos palabras o con el Nº del sticker.` : 'Escribe un nombre, un Nº de inventario, un serial o una persona.'}</p>
+            {!cargando && term.trim() && (
+              <Button variant="secondary" size="sm" className="mt-3" onClick={() => { setTerm(''); entradaRef.current?.focus(); }}>Borrar búsqueda</Button>
+            )}
+          </div>
         )}
       </div>
     </>

@@ -38,7 +38,7 @@ const Segmentado = ({ label, opciones, valor, onChange, className = '' }) => {
       {opciones.map((o, i) => (
         <button key={o.value} ref={el => { refs.current[i] = el; }} type="button" role="radio" aria-checked={valor === o.value}
           tabIndex={valor === o.value ? 0 : -1} onClick={() => onChange(o.value)} onKeyDown={e => mover(e, i)}
-          className={`h-9 rounded-lg text-sm font-medium transition truncate px-2 ${valor === o.value ? 'bg-white text-brand-ink shadow-card' : 'text-brand-slate hover:text-brand-ink'}`}>
+          className={`h-11 raton:h-9 rounded-lg text-xs min-[400px]:text-sm font-medium transition truncate px-1 sm:px-2 ${valor === o.value ? 'bg-white text-brand-ink shadow-card' : 'text-brand-slate hover:text-brand-ink'}`}>
           {o.label}
         </button>
       ))}
@@ -135,7 +135,7 @@ export const PuestoFormModal = ({ isOpen, onClose, onSave, puesto, puestos = [],
                   aria-label={`Correo de la persona ${i + 1}`} className={`${fieldClass} col-span-1 row-start-2 sm:row-start-auto`} />
                 <button type="button" onClick={() => set('personas', form.personas.filter((_, j) => j !== i))}
                   disabled={form.personas.length === 1} aria-label={`Quitar persona ${i + 1}`}
-                  className="w-10 h-10 self-center flex items-center justify-center rounded-xl text-brand-gray hover:text-rose-600 hover:bg-rose-50 transition disabled:opacity-30">
+                  className="w-11 h-11 raton:w-10 raton:h-10 self-center flex items-center justify-center rounded-xl text-brand-gray hover:text-rose-600 hover:bg-rose-50 transition disabled:opacity-30">
                   <Trash2 size={15} />
                 </button>
               </div>
@@ -381,7 +381,7 @@ export const TrasladarModal = ({ isOpen, onClose, equipo, origen, puestos, items
   const Tarjeta = ({ titulo, puesto: p, tono, vacio = 'Elige un puesto' }) => (
     <div className={`min-w-0 flex-1 rounded-xl border p-3 ${tono}`}>
       <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-gray">{titulo}</p>
-      <p className="text-sm font-semibold text-brand-ink truncate mt-0.5">{p?.nombre ?? vacio}</p>
+      <p className="text-sm font-semibold text-brand-ink leading-snug line-clamp-2 break-words mt-0.5">{p?.nombre ?? vacio}</p>
       {p && <p className="text-xs text-brand-gray truncate">{grupoDe(p).nombre}</p>}
     </div>
   );
@@ -657,7 +657,7 @@ export const MantenimientoModal = ({ isOpen, onClose, onConfirm, equipo, ubicaci
               const activo = trabajos.includes(t);
               return (
                 <button key={t} type="button" aria-pressed={activo} onClick={() => alternar(t)}
-                  className={`h-9 px-3 rounded-xl text-sm transition ${activo ? 'vidrio-tinta font-medium' : 'vidrio text-brand-slate hover:text-brand-ink'}`}>
+                  className={`h-11 raton:h-9 px-3 rounded-xl text-sm transition ${activo ? 'vidrio-tinta font-medium' : 'vidrio text-brand-slate hover:text-brand-ink'}`}>
                   {t}
                 </button>
               );
@@ -731,7 +731,7 @@ const clavePersonaUI = (p) => String(p?.correo || p?.nombre || '').trim().toLowe
 const TarjetaPuesto = ({ titulo, puesto: p, tono }) => (
   <div className={`min-w-0 flex-1 rounded-xl border p-3 ${tono}`}>
     <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-gray">{titulo}</p>
-    <p className="text-sm font-semibold text-brand-ink truncate mt-0.5">{p?.nombre ?? 'Elige un puesto'}</p>
+    <p className="text-sm font-semibold text-brand-ink leading-snug line-clamp-2 break-words mt-0.5">{p?.nombre ?? 'Elige un puesto'}</p>
     {p && <p className="text-xs text-brand-gray truncate">{grupoDe(p).nombre}</p>}
   </div>
 );

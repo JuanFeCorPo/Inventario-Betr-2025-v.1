@@ -48,7 +48,7 @@ const RoleSelect = ({ user, disabled, onChange }) => (
     onChange={e => onChange(user, e.target.value)}
     aria-label={`Rol de ${user.email}`}
     title={disabled ? 'Es el único administrador activo' : ROLE_HELP[user.role ?? 'Lector']}
-    className="w-full bg-white border border-brand-border text-brand-ink text-base sm:text-sm font-medium pl-2.5 pr-7 h-11 sm:h-9 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition disabled:opacity-50 disabled:cursor-not-allowed">
+    className="w-full bg-white border border-brand-border text-brand-ink text-base raton:text-sm font-medium pl-2.5 pr-7 h-11 raton:h-9 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition disabled:opacity-50 disabled:cursor-not-allowed">
     {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
   </select>
 );
@@ -239,7 +239,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
             </div>
           </div>
           <button onClick={() => setShowAddModal(true)} aria-label="Registrar cuenta con contraseña"
-            className="flex items-center gap-2 vidrio text-brand-slate hover:text-brand-ink text-sm font-medium px-4 h-11 sm:h-10 rounded-xl transition flex-shrink-0">
+            className="flex items-center gap-2 vidrio text-brand-slate hover:text-brand-ink text-sm font-medium px-4 h-11 raton:h-10 rounded-xl transition flex-shrink-0">
             <UserPlus size={15} />
             <span className="hidden sm:inline">Registrar cuenta con contraseña</span>
           </button>
@@ -280,8 +280,8 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
         <div className="flex flex-col lg:flex-row lg:items-center gap-3 mb-4">
           <div className="relative flex-1">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-gray pointer-events-none" aria-hidden="true" />
-            <input value={term} onChange={e => setTerm(e.target.value)} placeholder="Buscar por nombre o correo" aria-label="Buscar usuarios por nombre o correo"
-              className="w-full bg-white border border-brand-border text-brand-ink placeholder-brand-gray pl-9 pr-11 h-11 sm:h-10 rounded-xl text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition shadow-sm" />
+            <input value={term} onChange={e => setTerm(e.target.value)} placeholder="Nombre o correo" aria-label="Buscar usuarios por nombre o correo"
+              className={`w-full bg-white border border-brand-border text-brand-ink placeholder-brand-gray pl-9 ${term ? 'pr-11' : 'pr-2'} h-11 raton:h-10 rounded-xl text-base raton:text-sm focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition shadow-sm`} />
             {term && (
               <button type="button" onClick={() => setTerm('')} aria-label="Limpiar búsqueda"
                 className="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-brand-gray hover:text-brand-ink">
@@ -292,7 +292,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
           <div role="radiogroup" aria-label="Mostrar" onKeyDown={teclasRadio} className="grid grid-cols-6 sm:flex gap-1 p-1 vidrio rounded-xl">
             {FILTROS.map(([k, label], i) => (
               <button key={k} type="button" role="radio" aria-checked={filtro === k} tabIndex={tabRadio(filtro === k)} onClick={() => setFiltro(k)}
-                className={`${i < 3 ? 'col-span-2' : 'col-span-3'} h-11 sm:h-8 px-2 sm:px-3 rounded-lg text-[13px] sm:text-sm font-medium transition whitespace-nowrap ${filtro === k ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>
+                className={`${i < 3 ? 'col-span-2' : 'col-span-3'} h-11 raton:h-8 px-2 sm:px-3 rounded-lg text-[13px] sm:text-sm font-medium transition whitespace-nowrap ${filtro === k ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>
                 {label} <span className="tabular-nums">{conteo(k)}</span>
               </button>
             ))}
@@ -320,7 +320,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
                   <li key={user.id} className={`flex flex-wrap items-center gap-x-3 gap-y-2.5 px-4 sm:px-5 py-3 ${isActive ? '' : 'bg-brand-bg/60'}`}>
                     <div className="min-w-0 flex-1 basis-[calc(100%-3.5rem)] sm:basis-0">
                       <p className="flex items-center gap-2 text-sm font-semibold text-brand-ink">
-                        <span className="truncate">{user.nombre || user.email}</span>
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{user.nombre || user.email}</span>
                         {isSelf && <span className="text-xs font-medium text-brand-ember flex-shrink-0">Tú</span>}
                         {!isActive && <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-white border border-brand-border text-brand-slate flex-shrink-0">Sin acceso</span>}
                         {isSaving && <Loader2 size={14} className="animate-spin text-brand-ember flex-shrink-0" aria-label="Guardando" />}
@@ -333,7 +333,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
                         : <RoleSelect user={user} disabled={isSaving || isLastAdmin} onChange={changeRole} />}
                     </div>
                     <button type="button" onClick={() => setHistoryUser(user)} title="Ver historial" aria-label={`Ver historial de ${user.email}`}
-                      className="w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg vidrio text-brand-slate hover:text-brand-ink transition">
+                      className="w-11 h-11 raton:w-9 raton:h-9 flex items-center justify-center rounded-lg vidrio text-brand-slate hover:text-brand-ink transition">
                       <History size={15} aria-hidden="true" />
                     </button>
                     <div className="order-2 sm:order-none sm:w-28">
@@ -341,7 +341,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
                         <button type="button" onClick={() => toggleActive(user)} disabled={isSaving || isLastAdmin}
                           title={isLastAdmin ? 'Es el único administrador activo' : undefined}
                           aria-label={isActive ? `Desactivar acceso de ${user.email}` : `Activar acceso de ${user.email}`}
-                          className={`w-full h-11 sm:h-9 px-3 flex items-center justify-center gap-1.5 text-xs font-semibold rounded-lg vidrio transition disabled:opacity-50 ${isActive ? 'text-rose-700' : 'text-emerald-800'}`}>
+                          className={`w-full h-11 raton:h-9 px-3 flex items-center justify-center gap-1.5 text-xs font-semibold rounded-lg vidrio transition disabled:opacity-50 ${isActive ? 'text-rose-700' : 'text-emerald-800'}`}>
                           {isActive ? <UserX size={14} aria-hidden="true" /> : <UserCheck size={14} aria-hidden="true" />}
                           {isActive ? 'Desactivar' : 'Activar'}
                         </button>

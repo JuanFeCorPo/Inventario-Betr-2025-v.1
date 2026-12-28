@@ -66,7 +66,7 @@ const EquipoRow = ({ item, onAction }) => (
       <div className="flex items-center gap-2">
         <CategoryIcon categoria={item.categoria} nombre={item.nombre} size={15} className="text-brand-gray flex-shrink-0" />
         {/* El clic sube a la fila; el botón es para teclado y lector de pantalla */}
-        <button type="button" aria-label={`${item.nombre}, ${item.numeroInventario || 'sin número'}. Ver detalle`} className="truncate text-left font-semibold rounded">{item.nombre}</button>
+        <button type="button" aria-label={`${item.nombre}, ${item.numeroInventario || 'sin número'}. Ver detalle`} className="truncate text-left font-semibold rounded min-h-11 raton:min-h-0 -my-3 raton:my-0">{item.nombre}</button>
       </div>
     </td>
     <td className="px-4 py-3 text-center">
@@ -95,7 +95,7 @@ const EquipoCard = ({ item, onAction }) => (
       <div className="min-w-0">
         <div className="flex items-center gap-1.5">
           <CategoryIcon categoria={item.categoria} nombre={item.nombre} size={13} className="text-brand-gray flex-shrink-0" />
-          <p className="font-semibold text-brand-ink text-sm truncate">{item.nombre}</p>
+          <p className="font-semibold text-brand-ink text-sm leading-snug line-clamp-2 break-words">{item.nombre}</p>
         </div>
         <p className="inline-block text-xs font-mono font-semibold text-brand-slate bg-brand-bg px-1.5 py-0.5 rounded mt-1">
           {item.numeroInventario}
@@ -124,7 +124,7 @@ const LineaEstado = ({ stats, activo, onToggle, loading }) => (
       return (
         <button key={key} type="button" role="radio" aria-checked={sel} onClick={() => onToggle(key)}
           tabIndex={tabRadio(sel, ESTADOS_LINEA.some(e => e.key === activo), i)}
-          className={`flex items-center gap-1.5 h-11 sm:h-8 px-2.5 rounded-lg text-sm transition-colors ${sel ? 'bg-brand-ink text-white' : 'vidrio text-brand-slate hover:text-brand-ink'}`}>
+          className={`flex items-center gap-1.5 h-11 raton:h-8 px-2.5 rounded-lg text-sm transition-colors ${sel ? 'bg-brand-ink text-white' : 'vidrio text-brand-slate hover:text-brand-ink'}`}>
           {key !== 'Activos' && <span className={`w-2 h-2 rounded-full ${STATUS_DOT[key]}`} aria-hidden="true" />}
           {loading ? <Skeleton className="w-6 h-4 rounded" /> : (
             <span className={`font-semibold tabular-nums ${sel ? '' : alerta ? 'text-rose-700' : 'text-brand-ink'}`}>{stats[stat]}</span>
@@ -318,25 +318,26 @@ const InventoryDashboard = ({ user, db, onNavigate, filtro, equipoInicial, filtr
     <main className="relative text-brand-ink font-sans">
       <div className="fixed inset-0 bg-glow pointer-events-none" aria-hidden="true" />
 
-      <div className="relative z-10 max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6">
+      <div className="relative z-10 max-w-[1400px] 2xl:max-w-[1600px] min-[2200px]:max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6">
 
         {/* ── Hoy: lo que pide acción ─────────── */}
         <HoyBand db={db} user={user} items={items} loading={loading} onNavigate={onNavigate} onAviso={showToast} />
 
         {/* ── Inventario ─────────────────────── */}
         <section ref={inventarioRef} aria-labelledby="inventario-titulo" className="scroll-mt-4">
-        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 mb-3">
-          <div className="min-w-0">
-            <h2 id="inventario-titulo" className="text-lg font-bold text-brand-ink mb-1.5">Inventario</h2>
-            <LineaEstado stats={stats} activo={filterStatus} onToggle={toggleStatus} loading={loading} />
-          </div>
+        <div className="mb-3">
+          {/* relative: en celular el menú "Datos" se abre desde el borde derecho de la fila */}
+          <div className="relative flex items-center justify-between gap-4 mb-2">
+          <h2 id="inventario-titulo" className="text-lg font-bold text-brand-ink">Inventario</h2>
           <div className="flex items-center gap-2">
             {dataActions}
             <button onClick={() => openModal('add')} aria-label="Añadir equipo" title="Añadir equipo (N)"
-              className="flex items-center gap-2 vidrio-naranja text-sm font-semibold px-3 sm:px-4 h-10 rounded-xl transition">
+              className="flex items-center justify-center gap-2 min-w-11 vidrio-naranja text-sm font-semibold px-3 sm:px-4 h-11 raton:h-10 rounded-xl transition">
               <PlusCircle size={15} aria-hidden="true" /> <span className="hidden sm:inline">Añadir equipo</span>
             </button>
           </div>
+          </div>
+          <LineaEstado stats={stats} activo={filterStatus} onToggle={toggleStatus} loading={loading} />
         </div>
 
         <div className="min-w-0">
@@ -349,8 +350,8 @@ const InventoryDashboard = ({ user, db, onNavigate, filtro, equipoInicial, filtr
             <div className="relative flex-1">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-gray pointer-events-none" />
               <input ref={searchRef} type="text" value={searchTerm} onChange={e => buscar(e.target.value)}
-                aria-label="Filtrar el inventario por nombre, Nº, serial, puesto o persona" placeholder="Filtrar por nombre, Nº, puesto o persona"
-                className="w-full bg-brand-bg border border-brand-border text-brand-ink placeholder-brand-gray text-base sm:text-sm pl-9 pr-11 py-2.5 rounded-xl truncate focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition" />
+                aria-label="Filtrar el inventario por nombre, Nº, serial, puesto o persona" placeholder="Nombre o Nº"
+                className={`${searchTerm ? 'pr-11' : 'pr-3'} w-full bg-brand-bg border border-brand-border text-brand-ink placeholder-brand-gray text-base raton:text-sm pl-9 py-2.5 rounded-xl truncate focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition`} />
               {searchTerm && (
                 <button onClick={() => setSearchTerm('')} aria-label="Limpiar búsqueda" className="animate-fade-in absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-brand-gray hover:text-brand-ink">
                   <X size={14} />
@@ -360,7 +361,7 @@ const InventoryDashboard = ({ user, db, onNavigate, filtro, equipoInicial, filtr
 
             {/* Toggle filtros en móvil */}
             <button onClick={() => setMobileFilters(p => !p)} aria-label="Mostrar filtros" aria-expanded={mobileFilters}
-              className="sm:hidden flex items-center justify-center gap-1.5 vidrio text-brand-slate text-sm min-w-11 h-11 px-3 rounded-xl transition flex-shrink-0">
+              className="md:hidden flex items-center justify-center gap-1.5 vidrio text-brand-slate text-sm min-w-11 h-11 px-3 rounded-xl transition flex-shrink-0">
               <Menu size={15} />
               {(filterCategory !== 'Todos' || filterStatus !== 'Activos') && (
                 <span className="w-1.5 h-1.5 bg-brand-orange rounded-full" />
@@ -368,7 +369,7 @@ const InventoryDashboard = ({ user, db, onNavigate, filtro, equipoInicial, filtr
             </button>
 
             {/* Dropdowns en desktop */}
-            <div className="hidden sm:flex items-center gap-2">
+            <div className="hidden md:flex items-center gap-2">
               <Dropdown label="Categoría" value={filterCategory} onChange={elegirCategoria} options={categorias} />
               <Dropdown label="Estado" value={filterStatus} onChange={setFilterStatus} options={STATUS_FILTERS} />
               {filterCategory !== 'Todos' && (
@@ -382,7 +383,7 @@ const InventoryDashboard = ({ user, db, onNavigate, filtro, equipoInicial, filtr
 
           {/* Filtros expandibles en móvil */}
           {mobileFilters && (
-            <div className="sm:hidden mt-3 pt-3 border-t border-brand-border flex flex-col gap-2 animate-reveal">
+            <div className="md:hidden mt-3 pt-3 border-t border-brand-border flex flex-col gap-2 animate-reveal">
               <Dropdown label="Categoría" value={filterCategory} onChange={elegirCategoria} options={categorias} />
               <Dropdown label="Estado" value={filterStatus} onChange={setFilterStatus} options={STATUS_FILTERS} />
               <p className="text-xs text-brand-gray text-right">
@@ -403,11 +404,11 @@ const InventoryDashboard = ({ user, db, onNavigate, filtro, equipoInicial, filtr
         {!showMosaic && (
           <div className="flex items-center gap-2 mb-3 px-1 animate-reveal">
             {!searchTerm ? (<>
-              <button type="button" onClick={backToMosaic}
-                className="flex items-center gap-1.5 text-sm text-brand-slate hover:text-brand-ink px-3 h-9 rounded-lg vidrio transition flex-shrink-0">
-                <ArrowLeft size={15} /> Categorías
+              <button type="button" onClick={backToMosaic} aria-label="Volver a categorías"
+                className="flex items-center justify-center gap-1.5 min-w-11 text-sm text-brand-slate hover:text-brand-ink px-3 h-11 raton:h-9 rounded-lg vidrio transition flex-shrink-0">
+                <ArrowLeft size={15} aria-hidden="true" /> <span className="hidden min-[430px]:inline">Categorías</span>
               </button>
-              <span className="text-brand-gray">/</span>
+              <span className="hidden min-[430px]:inline text-brand-gray" aria-hidden="true">/</span>
               <span className="text-sm font-semibold text-brand-ink truncate min-w-0">
                 {filterCategory === 'Todos' ? 'Todos los equipos' : filterCategory}
               </span>
@@ -439,7 +440,7 @@ const InventoryDashboard = ({ user, db, onNavigate, filtro, equipoInicial, filtr
         <div className="hidden sm:block bg-white border border-brand-border rounded-2xl overflow-clip shadow-card">
           <div className="overflow-x-auto lg:overflow-visible">
             <table className="w-full text-left">
-              <thead className="sticky top-[92px] z-10 bg-[#F7F8F9] shadow-[0_1px_0_#E8EAED]">
+              <thead className="lg:sticky lg:top-[92px] z-10 bg-[#F7F8F9] shadow-[0_1px_0_#E8EAED]">
                 <tr>
                   {TABLE_COLUMNS.map(({ key, label, center, responsive }) => {
                     const active   = sortConfig.key === key;
@@ -447,7 +448,7 @@ const InventoryDashboard = ({ user, db, onNavigate, filtro, equipoInicial, filtr
                     return (
                       <th key={key} className={`px-4 py-3.5 text-xs font-semibold text-brand-gray uppercase tracking-wider whitespace-nowrap ${center ? 'text-center' : ''} ${responsive ?? ''}`}>
                         <button type="button" onClick={() => toggleSort(key)}
-                          className={`flex items-center gap-1 py-1.5 -my-1.5 hover:text-brand-ink transition-colors ${center ? 'mx-auto' : ''} ${active ? 'text-brand-ink' : ''}`}>
+                          className={`flex items-center gap-1 py-1.5 min-h-11 raton:min-h-0 -my-2.5 raton:-my-1.5 hover:text-brand-ink transition-colors ${center ? 'mx-auto' : ''} ${active ? 'text-brand-ink' : ''}`}>
                           {label}
                           <SortIcon size={12} className={active ? 'text-brand-ember' : 'text-brand-gray/50'} />
                         </button>
@@ -480,7 +481,7 @@ const InventoryDashboard = ({ user, db, onNavigate, filtro, equipoInicial, filtr
         {/* Planeación (cambia poco): plegada al final */}
         <details className="mt-6 group bg-white border border-brand-border rounded-2xl shadow-card">
           <summary className="flex items-center justify-between gap-2 px-4 py-3 cursor-pointer text-sm font-semibold text-brand-ink list-none rounded-2xl hover:bg-brand-bg/50">
-            Antigüedad del parque
+            Antigüedad de los equipos
             <ChevronDown size={16} className="text-brand-gray transition-transform group-open:rotate-180" aria-hidden="true" />
           </summary>
           <div className="px-1 pb-1"><EquipmentAgeChart items={items} loading={loading} /></div>

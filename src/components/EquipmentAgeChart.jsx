@@ -33,7 +33,7 @@ const EquipmentAgeChart = ({ items, loading = false }) => {
     <div className="bg-white border border-brand-border rounded-2xl p-4 sm:p-5 shadow-card">
       <div className="flex items-center gap-2 mb-1">
         <BarChart3 size={15} className="text-brand-ember" />
-        <p className="text-sm font-semibold text-brand-ink">Antigüedad del parque</p>
+        <p className="text-sm font-semibold text-brand-ink">Antigüedad de los equipos</p>
       </div>
 
       {loading ? (

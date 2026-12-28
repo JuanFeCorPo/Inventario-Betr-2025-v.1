@@ -14,7 +14,7 @@ export const SelectorAdjuntos = ({ adj, disabled = false, compacto = false }) =>
     <div className="space-y-2">
       <div className="flex items-center gap-2 flex-wrap">
         <button type="button" onClick={() => input.current?.click()} disabled={disabled || adj.procesando}
-          className={`flex items-center gap-2 vidrio text-brand-slate hover:text-brand-ink text-sm font-medium rounded-xl transition disabled:opacity-50 ${compacto ? 'h-11 w-11 justify-center' : 'h-9 px-3'}`}
+          className={`flex items-center gap-2 vidrio text-brand-slate hover:text-brand-ink text-sm font-medium rounded-xl transition disabled:opacity-50 ${compacto ? 'h-11 w-11 justify-center' : 'h-11 raton:h-9 px-3'}`}
           aria-label="Adjuntar un archivo" title="Adjuntar PDF o imagen (máx. 5 MB)">
           {adj.procesando ? <Spinner size="sm" tone="dark" /> : <Paperclip size={15} aria-hidden="true" />}
           {!compacto && <span>{adj.procesando ? 'Preparando…' : 'Adjuntar'}</span>}
@@ -27,14 +27,14 @@ export const SelectorAdjuntos = ({ adj, disabled = false, compacto = false }) =>
       {adj.archivos.length > 0 && (
         <ul className="flex flex-wrap gap-2" aria-label="Archivos para adjuntar">
           {adj.archivos.map(a => (
-            <li key={a.id} className="flex items-center gap-2 max-w-full pl-2.5 pr-1 h-8 rounded-lg bg-brand-bg border border-brand-border text-xs text-brand-ink">
+            <li key={a.id} className="flex items-center gap-2 max-w-full pl-2.5 pr-1 h-11 raton:h-8 rounded-lg bg-brand-bg border border-brand-border text-xs text-brand-ink">
               {esImagen(a.tipo)
                 ? <img src={`data:${a.tipo};base64,${a.base64}`} alt="" className="w-5 h-5 rounded object-cover flex-shrink-0" />
                 : <FileText size={14} className="text-rose-600 flex-shrink-0" aria-hidden="true" />}
               <span className="truncate max-w-[160px]">{a.nombre}</span>
               <span className="text-brand-gray tabular-nums flex-shrink-0">{formatoTamano(a.tamano)}</span>
               <button type="button" onClick={() => adj.quitar(a.id)} aria-label={`Quitar ${a.nombre}`}
-                className="w-6 h-6 flex items-center justify-center rounded-md text-brand-gray hover:text-rose-600 hover:bg-white transition-colors flex-shrink-0">
+                className="w-11 h-11 raton:w-6 raton:h-6 flex items-center justify-center rounded-md text-brand-gray hover:text-rose-600 hover:bg-white transition-colors flex-shrink-0">
                 <X size={13} aria-hidden="true" />
               </button>
             </li>

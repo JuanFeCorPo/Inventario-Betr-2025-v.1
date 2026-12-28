@@ -13,7 +13,7 @@ const ATENCION = {
 };
 
 
-const GRID = { gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 200px), 1fr))' };
+const GRID = 'grid gap-3 grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))]';
 
 // La entrada escalonada solo ocurre la primera vez que se ve el mosaico en la sesión:
 // volver desde una categoría es una acción de decenas de veces al día y no debe animarse.
@@ -29,7 +29,7 @@ const MosaicoCargando = () => (
     <div className="flex gap-4 mb-3 px-1">
       {[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-3 w-20" />)}
     </div>
-    <div className="grid gap-3" style={GRID}>
+    <div className={GRID}>
       {Array.from({ length: 8 }, (_, i) => (
         <div key={i} className="bg-white border border-brand-border rounded-2xl p-4 shadow-card flex flex-col gap-3">
           <div className="flex items-center gap-2.5">
@@ -72,19 +72,19 @@ const CategoryMosaic = ({ items = [], onSelect, onShowAll, actions, loading = fa
 
       {/* La leyenda de colores vive en la línea de estado del inventario (arriba) */}
 
-      <div className="grid gap-3" style={GRID}>
+      <div className={GRID}>
         {groups.map(({ categoria, rows }, i) => {
           const counts = statusCounts(rows);
           const Icon = CATEGORY_ICONS[categoria] ?? Package;
           return (
             <button key={categoria} type="button" onClick={() => onSelect(categoria)}
               style={animar ? { animationDelay: `${Math.min(i, 8) * 30}ms` } : undefined}
-              className={`press-soft group text-left bg-white border border-brand-border rounded-2xl p-4 shadow-card hover:shadow-card-hover hover:border-brand-orange/40 transition flex flex-col gap-3 ${animar ? 'animate-reveal' : ''}`}>
+              className={`press-soft group text-left bg-white border border-brand-border rounded-2xl p-3.5 sm:p-4 min-w-0 shadow-card hover:shadow-card-hover hover:border-brand-orange/40 transition flex flex-col gap-3 ${animar ? 'animate-reveal' : ''}`}>
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-8 h-8 rounded-lg bg-brand-bg text-brand-slate group-hover:bg-brand-orange/10 group-hover:text-brand-ember flex items-center justify-center flex-shrink-0 transition-colors">
                   <Icon size={16} />
                 </span>
-                <p className="font-semibold text-sm text-brand-ink truncate">{categoria}</p>
+                <p className="min-w-0 font-semibold text-sm leading-tight text-brand-ink line-clamp-2 [overflow-wrap:anywhere]">{categoria}</p>
               </div>
               <p className="text-3xl font-bold text-brand-ink tabular-nums leading-none">{rows.length}</p>
               <StatusBar counts={counts} />

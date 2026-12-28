@@ -69,7 +69,7 @@ const UrgencyColumn = ({ group, isAdmin, onRegister, elegidos, onElegir }) => {
           <h2 className="text-xs font-semibold text-brand-slate uppercase tracking-wider flex-1">{group.label}</h2>
           {elegidos && rows.length > 0 && (
             <button type="button" onClick={() => onElegir(rows, !todos)} aria-label={`${todos ? 'Quitar' : 'Elegir'} todos: ${group.label}`}
-              className="px-2 py-2 -my-2 -mr-2 text-xs font-semibold text-brand-ember hover:underline underline-offset-2">
+              className="px-2 py-2 -my-3.5 raton:-my-2 -mr-2 min-h-11 raton:min-h-0 text-xs font-semibold text-brand-ember hover:underline underline-offset-2">
               {todos ? 'Quitar todos' : 'Elegir todos'}
             </button>
           )}
@@ -92,7 +92,7 @@ const UrgencyColumn = ({ group, isAdmin, onRegister, elegidos, onElegir }) => {
                   {elegidos && <input type="checkbox" tabIndex={-1} aria-hidden="true" readOnly checked={elegidos.has(item.id)} className="w-4 h-4 pointer-events-none flex-shrink-0 accent-[#1C2B35]" />}
                   <Icon size={14} className="text-brand-gray flex-shrink-0" aria-hidden="true" />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[13px] font-medium text-brand-ink truncate">{ubic.titulo}</span>
+                    <span className="block text-[13px] font-medium text-brand-ink leading-snug line-clamp-2 break-words">{ubic.titulo}</span>
                     <span className="block text-xs text-brand-gray truncate">
                       {item.categoria === 'Laptops' ? 'Portátil' : 'CPU'} · <span className="font-mono">{item.numeroInventario || item.nombre}</span>
                     </span>
@@ -125,11 +125,14 @@ const UrgencyColumn = ({ group, isAdmin, onRegister, elegidos, onElegir }) => {
 
 const datosModal = (r) => ({ equipo: r?.item, ubicacion: r?.ubic.titulo, proximaFecha: r?.info?.proximaFecha, conPuesto: !!r?.ubic.puesto, fechaInicial: r?.fechaInicial ?? null });
 
+// En celular (también acostado) el cronograma de doce meses no cabe: se entra por lo urgente
+const esCelular = () => window.matchMedia('(max-width: 639px), (max-height: 500px)').matches;
+
 const MaintenanceScreen = ({ db, user, onBack }) => {
   const isAdmin = user.role === 'Administrador';
   const { items, loading, registrarEvento: registrarEnEquipo } = useInventory(db, user);
   const { puestos, archivados, loading: cargandoPuestos, registrarEvento: registrarEnPuesto, registrarPreventivos } = usePuestos(db, user);
-  const [vista, setVista] = useState('cronograma');
+  const [vista, setVista] = useState(() => (esCelular() ? 'urgencia' : 'cronograma'));
   const [target, setTarget] = useState(null); // { item, info?, ubic, fechaInicial? }
   const [elegidos, setElegidos] = useState(null); // Set de ids mientras se eligen varios
   const [registrarVarios, setRegistrarVarios] = useState(false);
@@ -174,11 +177,11 @@ const MaintenanceScreen = ({ db, user, onBack }) => {
     <main className="min-h-screen bg-brand-bg font-sans">
       <div className="fixed inset-0 bg-glow pointer-events-none" />
 
-      <div className="relative z-10 max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <div className="relative z-10 max-w-[1400px] 2xl:max-w-[1600px] min-[2200px]:max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
 
         <header className="flex items-center gap-4 mb-5 flex-wrap">
           {onBack && <button onClick={onBack} aria-label="Volver al inventario" title="Volver al inventario"
-            className="p-2.5 vidrio rounded-xl transition text-brand-slate hover:text-brand-ink">
+            className="w-11 h-11 raton:w-10 raton:h-10 flex items-center justify-center vidrio rounded-xl transition text-brand-slate hover:text-brand-ink">
             <ArrowLeft size={18} />
           </button>}
           <div className="min-w-0 flex-1 basis-64">
@@ -190,7 +193,7 @@ const MaintenanceScreen = ({ db, user, onBack }) => {
           <div role="radiogroup" aria-label="Vista" onKeyDown={teclasRadio} className="flex gap-1 p-1 vidrio rounded-xl w-full sm:w-fit">
             {VISTAS.map(([k, label]) => (
               <button key={k} type="button" role="radio" aria-checked={vista === k} tabIndex={tabRadio(vista === k)} onClick={() => { setVista(k); setElegidos(null); }}
-                className={`h-11 sm:h-8 px-3 flex-1 sm:flex-none rounded-lg text-sm font-medium transition whitespace-nowrap ${vista === k ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>
+                className={`h-11 raton:h-8 px-3 flex-1 sm:flex-none rounded-lg text-sm font-medium transition whitespace-nowrap ${vista === k ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>
                 {label}
               </button>
             ))}
@@ -214,7 +217,7 @@ const MaintenanceScreen = ({ db, user, onBack }) => {
             <EmptyState icon={<CheckCircle2 size={32} className="text-emerald-400" />} title="No hay mantenimientos pendientes por ahora." />
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 items-start">
             {groups.map(group => (
               <UrgencyColumn key={group.key} group={group} isAdmin={isAdmin} onRegister={setTarget} elegidos={elegidos} onElegir={elegir} />
             ))}
@@ -224,7 +227,7 @@ const MaintenanceScreen = ({ db, user, onBack }) => {
 
       {/* Barra de la selección: siempre a la vista (en celular, sobre las pestañas) */}
       {elegidos && (
-        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] sm:bottom-4 z-20 flex justify-center px-4 pb-2 animate-reveal">
+        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] bajo:bottom-14 lg:bottom-4 z-20 flex justify-center px-4 pb-2 animate-reveal">
           <div className="flex items-center gap-4 bg-brand-ink text-white rounded-2xl shadow-xl pl-5 pr-2 py-2">
             <p role="status" className="text-sm tabular-nums whitespace-nowrap">{filasElegidas.length} elegido{filasElegidas.length === 1 ? '' : 's'}</p>
             <Button size="sm" disabled={filasElegidas.length === 0} onClick={() => setRegistrarVarios(true)}>Registrar mantenimiento</Button>
