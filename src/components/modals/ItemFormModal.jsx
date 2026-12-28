@@ -1,11 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { Timestamp } from 'firebase/firestore';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Monitor, MoveRight } from 'lucide-react';
 import { Modal, Button, Spinner, Field, FormActions } from '../ui';
 import { fieldClass } from '../ui/fieldClasses';
 import { CATEGORIAS, ESTADOS, CONDICIONES, CATEGORIAS_CON_MANTENIMIENTO, FRECUENCIA_MANTENIMIENTO_MESES_DEFAULT, CATEGORIAS_CON_ESPECIFICACIONES, CAMPOS_ESPECIFICACIONES, CATEGORIAS_CON_CARGADOR } from '../../config/constants';
 import { findDuplicateConflicts } from '../../utils/duplicates';
-import { hoyLocal } from '../../utils/format';
+import { hoyLocal, fechaDeISO, isoDeTimestamp } from '../../utils/format';
 import { DuplicateWarningModal, DiscardChangesModal } from './OtherModals';
 
 // Select nativo (mantiene validación/teclado del navegador) con flecha propia
@@ -23,7 +23,7 @@ const SectionTitle = ({ children }) => (
   <h3 className="md:col-span-2 text-sm font-bold text-brand-ink pt-2 border-t border-brand-border first:border-t-0 first:pt-0">{children}</h3>
 );
 
-const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encargados = [], onAddEncargado }) => {
+const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encargados = [], onAddEncargado, puesto = null, onAbrirPuesto, onTrasladar }) => {
   const [item, setItem] = useState({});
   const [motivoEstado, setMotivoEstado] = useState('');
   const [saving, setSaving] = useState(false);
@@ -31,7 +31,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
   const [errors, setErrors] = useState({});
   const [conflicts, setConflicts] = useState([]);
   const [specsOpen, setSpecsOpen] = useState(false);
-  const [askDiscard, setAskDiscard] = useState(false);
+  const [askDiscard, setAskDiscard] = useState(null); // qué hacer si se descartan los cambios
   const initial = useRef('');
   const formRef = useRef(null);
   const f = fieldClass;
@@ -44,9 +44,9 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
     setMotivoEstado('');
     setConflicts([]);
     setSpecsOpen(!!currentItem && CAMPOS_ESPECIFICACIONES.some(({ key }) => currentItem[key]));
-    setAskDiscard(false);
+    setAskDiscard(null);
     const next = currentItem
-      ? { ...currentItem, condicion: currentItem.condicion ?? 'Usado', fechaIngreso: currentItem.fechaIngreso?.toDate().toISOString().split('T')[0] ?? '' }
+      ? { ...currentItem, condicion: currentItem.condicion ?? 'Usado', fechaIngreso: isoDeTimestamp(currentItem.fechaIngreso) }
       : { nombre:'', categoria:CATEGORIAS[0], estado:'Disponible', condicion:'Nuevo', fechaIngreso:hoyLocal(), numeroSerial:'', numeroInventario:'', observaciones:'', personaEncargada:'' };
     setItem(next);
     initial.current = JSON.stringify(next);
@@ -64,7 +64,8 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
 
   // Cerrar con cambios sin guardar pide confirmación (Escape, X y Cancelar pasan por aquí)
   const isDirty = JSON.stringify(item) !== initial.current || motivoEstado !== '';
-  const requestClose = () => { if (isDirty && !saving) setAskDiscard(true); else onClose(); };
+  const salir = (accion) => { if (isDirty && !saving) setAskDiscard(() => accion); else accion(); };
+  const requestClose = () => salir(onClose);
 
   // Validación propia (formulario con noValidate): el mensaje sale junto al campo y se anuncia.
   const validate = () => {
@@ -103,7 +104,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
     setSaving(true);
     try {
       const data = { ...item };
-      if (data.fechaIngreso) data.fechaIngreso = Timestamp.fromDate(new Date(data.fechaIngreso));
+      if (data.fechaIngreso) data.fechaIngreso = Timestamp.fromDate(fechaDeISO(data.fechaIngreso));
       if (CATEGORIAS_CON_MANTENIMIENTO.includes(data.categoria)) {
         data.sinMantenimiento = data.sinMantenimiento === true;
         data.frecuenciaMantenimientoMeses = Number(data.frecuenciaMantenimientoMeses) || FRECUENCIA_MANTENIMIENTO_MESES_DEFAULT;
@@ -116,7 +117,9 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
       if (!CATEGORIAS_CON_ESPECIFICACIONES.includes(data.categoria)) {
         CAMPOS_ESPECIFICACIONES.forEach(({ key }) => delete data[key]);
       }
-      if (data.personaEncargada?.trim()) await onAddEncargado?.(data.personaEncargada);
+      // En un puesto, el Encargado lo define el puesto: aquí no se escribe
+      if (puesto) delete data.personaEncargada;
+      else if (data.personaEncargada?.trim()) await onAddEncargado?.(data.personaEncargada);
       await onSave(data, motivoEstado);
     } catch (err) {
       console.error(err);
@@ -142,7 +145,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
             </SelectField>
           </Field>
           <Field label="Nº de inventario" required error={errors.numeroInventario}>
-            <input name="numeroInventario" value={item.numeroInventario??''} onChange={handleChange} placeholder="Ej: BTR-0123"
+            <input name="numeroInventario" value={item.numeroInventario??''} onChange={handleChange} placeholder="Ej: BM-INV-0123"
               autoComplete="off" aria-required="true" aria-invalid={!!errors.numeroInventario} className={f} />
           </Field>
           <Field label="Nº de serial" className={CATEGORIAS_CON_CARGADOR.includes(item.categoria) ? '' : 'md:col-span-2'}>
@@ -166,13 +169,34 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
               {CONDICIONES.map(c => <option key={c} value={c}>{c}</option>)}
             </SelectField>
           </Field>
+          {puesto ? (
+            <div>
+              <p className="text-xs font-semibold text-brand-slate mb-1.5">Encargado</p>
+              <p className="flex items-center gap-2 text-sm font-medium text-brand-ink py-1">
+                <Monitor size={15} className="text-brand-slate flex-shrink-0" aria-hidden="true" /> {puesto.nombre}
+              </p>
+              <p className="text-xs text-brand-gray">Lo define su puesto. Para cambiarlo, traslada el equipo.</p>
+              <div className="flex gap-2 mt-2">
+                <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={() => salir(() => onTrasladar(currentItem))} className="flex items-center gap-1.5"><MoveRight size={13} aria-hidden="true" /> Trasladar</Button>
+                <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={() => salir(() => onAbrirPuesto(puesto))}>Abrir puesto</Button>
+              </div>
+            </div>
+          ) : (
           <Field label="Encargado" hint="Persona que tiene el equipo. Déjalo vacío si no está asignado.">
             <input name="personaEncargada" value={item.personaEncargada??''} onChange={handleChange}
               list="encargados-sugeridos" autoComplete="off" className={f} />
             <datalist id="encargados-sugeridos">
               {encargados.map(nombre => <option key={nombre} value={nombre} />)}
             </datalist>
+            {item.estado === 'Disponible' && item.personaEncargada?.trim() && !/^betrmedia$/i.test(item.personaEncargada.trim()) && (
+              <span className="mt-1.5 flex items-center gap-2 flex-wrap text-xs text-amber-900">
+                Tiene encargado, pero sigue Disponible.
+                <button type="button" onClick={(e) => { e.preventDefault(); setItem(prev => ({ ...prev, estado: 'En Uso' })); }}
+                  className="py-1 font-semibold text-brand-ember underline underline-offset-2">Pasar a En Uso</button>
+              </span>
+            )}
           </Field>
+          )}
           <Field label="Fecha de ingreso" required error={errors.fechaIngreso}>
             <input type="date" name="fechaIngreso" value={item.fechaIngreso??''} max={hoyLocal()} onChange={handleChange}
               aria-required="true" aria-invalid={!!errors.fechaIngreso} className={f} />
@@ -251,7 +275,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], encar
       </form>
     </Modal>
 
-    <DiscardChangesModal isOpen={askDiscard} onClose={() => setAskDiscard(false)} onConfirm={() => { setAskDiscard(false); onClose(); }} />
+    <DiscardChangesModal isOpen={!!askDiscard} onClose={() => setAskDiscard(null)} onConfirm={() => { const accion = askDiscard; setAskDiscard(null); accion(); }} />
     <DuplicateWarningModal
       isOpen={conflicts.length > 0}
       onClose={() => setConflicts([])}

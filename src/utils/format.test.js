@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { formatFecha, formatFechaHora, hoyLocal, haceUnMesLocal } from './format';
+import { fechaDeISO, diaDeTimestamp, isoDeTimestamp } from './format';
 
 describe('formatFecha', () => {
   it('usa día/mes/año (es-CO)', () => {
@@ -39,4 +40,19 @@ describe('hoyLocal / haceUnMesLocal', () => {
     vi.setSystemTime(new Date(2026, 9, 9, 12, 0));
     expect(haceUnMesLocal()).toBe('2026-09-09');
   });
+});
+
+describe('días sin hora', () => {
+  const ts = (d) => ({ toDate: () => d });
+  it('el día elegido vuelve igual', () => {
+    expect(isoDeTimestamp(ts(fechaDeISO('2026-12-28')))).toBe('2026-12-28');
+  });
+  it('lee bien lo guardado antes a medianoche UTC', () => {
+    expect(isoDeTimestamp(ts(new Date('2026-12-28')))).toBe('2026-12-28');
+    expect(diaDeTimestamp(ts(new Date('2026-12-28'))).getDate()).toBe(28);
+  });
+  it('una hora real no se mueve de día', () => {
+    expect(isoDeTimestamp(ts(new Date(2026, 11, 28, 21, 15)))).toBe('2026-12-28');
+  });
+  it('sin fecha', () => { expect(isoDeTimestamp(undefined)).toBe(''); expect(diaDeTimestamp(null)).toBe(null); });
 });

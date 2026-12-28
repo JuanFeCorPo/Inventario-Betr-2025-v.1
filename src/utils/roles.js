@@ -21,6 +21,10 @@ export const isCompanyEmail = (email) =>
 export const isGoogleUser = (fbUser) =>
   !!fbUser?.providerData?.some(p => p.providerId === 'google.com');
 
+// Filtros de la pantalla de usuarios: por rol, o los que tienen el acceso desactivado.
+export const filtroUsuario = (u, filtro) => filtro === 'todos'
+  || (filtro === 'inactivos' ? !(u.active ?? true) : (u.role ?? 'Lector') === filtro);
+
 // Qué hacer con alguien que inició sesión pero no tiene perfil en users/.
 //  'signup'  → cuenta de Google de la empresa: se registra sola como Colaborador.
 //  'deny'    → cualquier otro caso (correo/contraseña sin registrar, Google personal…).

@@ -10,7 +10,7 @@ import {
   onSnapshot, query, Timestamp, writeBatch,
 } from 'firebase/firestore';
 import { EQUIPOS_PATH, EQUIPOS_ELIMINADOS_PATH } from '../config/firebase';
-import { formatFecha } from '../utils/format';
+import { formatFecha, fechaDeISO, diaDeTimestamp, isoDeTimestamp } from '../utils/format';
 import { CATEGORIAS_CON_MANTENIMIENTO } from '../config/constants';
 
 const HISTORIAL = 'historial';
@@ -53,6 +53,10 @@ const useInventory = (db, user) => {
       // porque el formulario parte de una copia de currentItem — nunca debe
       // volver a escribirse ni entrar en el diff, solo vive de forma pasiva.
       delete data.history;
+      // El puesto y su casilla se cambian solo desde Puestos (Trasladar, Retirar…): el formulario
+      // trae una copia que puede estar vieja y no debe devolver el equipo a donde estaba.
+      delete data.puestoId;
+      delete data.casilla;
 
       const ref      = doc(db, EQUIPOS_PATH, id);
       const snap     = await getDoc(ref);
@@ -63,8 +67,10 @@ const useInventory = (db, user) => {
         const oldVal = oldData[key];
         const newVal = data[key];
         if (newVal instanceof Timestamp && oldVal instanceof Timestamp) {
-          if (!newVal.isEqual(oldVal))
-            changes.push({ field: key, from: formatFecha(oldVal.toDate()), to: formatFecha(newVal.toDate()) });
+          // Las fechas del formulario son días: el mismo día no es un cambio, aunque la hora guardada sea otra
+          if (key === 'fechaIngreso' && isoDeTimestamp(newVal) === isoDeTimestamp(oldVal)) data[key] = oldVal;
+          else if (!newVal.isEqual(oldVal))
+            changes.push({ field: key, from: formatFecha(diaDeTimestamp(oldVal)), to: formatFecha(diaDeTimestamp(newVal)) });
         } else if (newVal !== oldVal) {
           changes.push({ field: key, from: oldVal ?? '', to: newVal ?? '' });
         }
@@ -101,7 +107,7 @@ const useInventory = (db, user) => {
   // ── Dar de baja ──────────────────────────────
   const deactivateItem = async (id, reason, fecha) => {
     const ref            = doc(db, EQUIPOS_PATH, id);
-    const fechaTimestamp = Timestamp.fromDate(new Date(fecha));
+    const fechaTimestamp = Timestamp.fromDate(fechaDeISO(fecha));
     await updateDoc(ref, {
       estado: 'De Baja',
       estadoDesde: Timestamp.now(),
@@ -172,7 +178,7 @@ const useInventory = (db, user) => {
         const ref = doc(collection(db, EQUIPOS_PATH));
         batch.set(ref, {
           ...row,
-          fechaIngreso: Timestamp.fromDate(new Date(row.fechaIngreso)),
+          fechaIngreso: Timestamp.fromDate(fechaDeISO(row.fechaIngreso)),
           addedBy: user.uid,
           addedByEmail: user.email,
           createdAt: Timestamp.now(),

@@ -8,6 +8,7 @@
 // ─────────────────────────────────────────────
 
 import { getMaintenanceInfo } from './maintenance';
+import { plano, coincide } from './texto';
 
 export const AREAS = ['Operaciones', 'Administrativos'];
 
@@ -36,6 +37,9 @@ export const CASILLAS = [
 ];
 const CLAVES_CASILLA = new Set(CASILLAS.map(c => c.key));
 export const etiquetaCasilla = (key) => CASILLAS.find(c => c.key === key)?.label ?? 'Accesorios';
+// La misma, dentro de una frase ("Agregar monitor", "Falta CPU"): las siglas no pierden sus mayúsculas.
+export const casillaEnFrase = (key) => ({ principal: 'CPU o portátil', ups: 'UPS' }[key] ?? etiquetaCasilla(key).toLowerCase());
+export const textoFaltan = (faltan) => `Falta ${faltan.map(k => (k === 'principal' ? 'CPU' : casillaEnFrase(k))).join(', ')}`;
 
 // Casilla a partir de un texto (nombre del equipo o descripción del historial).
 export const casillaPorTexto = (texto = '') => {
@@ -175,9 +179,6 @@ export const ordenarPuestos = (puestos) =>
   [...puestos].sort((a, b) =>
     AREAS.indexOf(a.area) - AREAS.indexOf(b.area) || natural(a.nombre, b.nombre));
 
-// Normaliza para buscar sin tildes ni mayúsculas.
-const plano = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-
 // Equipos que se pueden asignar a un puesto: activos y que no estén ya en él.
 // Busca por Nº de inventario, serial o nombre. Los que están libres van primero.
 export const buscarEquiposAsignables = (items, term, puestoId, limite = 30) => {
@@ -190,9 +191,7 @@ export const buscarEquiposAsignables = (items, term, puestoId, limite = 30) => {
       const inv = plano(i.numeroInventario);
       return inv.includes(q)
         || (digitos.length >= 3 && inv.replace(/\D/g, '').endsWith(digitos))
-        || plano(i.numeroSerial).includes(q)
-        || plano(i.cargador).includes(q)
-        || plano(i.nombre).includes(q);
+        || coincide(term, [i.numeroInventario, i.numeroSerial, i.cargador, i.nombre]);
     })
     .sort((a, b) => Number(!!a.puestoId) - Number(!!b.puestoId) || natural(a.numeroInventario, b.numeroInventario))
     .slice(0, limite);
@@ -205,16 +204,16 @@ export const buscarEquiposAsignables = (items, term, puestoId, limite = 30) => {
 export const candidatosParaCasilla = (items, { casilla, puestoId, term = '', todos = false, limite = 60 }) => {
   const q = plano(term).trim();
   const digitos = q.replace(/\D/g, '');
-  const coincide = (i) => {
+  const sirve = (i) => {
     if (!q) return true;
     const inv = plano(i.numeroInventario);
     return inv.includes(q) || (digitos.length >= 3 && inv.replace(/\D/g, '').endsWith(digitos))
-      || plano(i.numeroSerial).includes(q) || plano(i.nombre).includes(q) || plano(i.personaEncargada).includes(q);
+      || coincide(term, [i.numeroInventario, i.numeroSerial, i.cargador, i.nombre, i.personaEncargada]);
   };
   const base = items
     .filter(i => i.estado !== 'De Baja' && i.puestoId !== puestoId)
     .filter(i => todos || !casilla || casillaDe(i) === casilla)
-    .filter(coincide)
+    .filter(sirve)
     .sort((a, b) => natural(a.numeroInventario, b.numeroInventario));
   const disponibles = base.filter(i => !i.puestoId && i.estado === 'Disponible');
   const enUso = base.filter(i => !disponibles.includes(i));

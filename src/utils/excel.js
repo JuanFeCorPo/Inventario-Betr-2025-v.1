@@ -1,5 +1,5 @@
 import { CATEGORIAS, ESTADOS, CONDICIONES, CATEGORIAS_CON_CARGADOR } from '../config/constants';
-import { formatFechaHora } from './format';
+import { formatFechaHora, hoyLocal, isoDeTimestamp } from './format';
 
 // La librería de Excel (xlsx) pesa bastante y la mayoría de las visitas
 // nunca exportan/importan nada — se carga solo cuando de verdad se usa,
@@ -64,7 +64,7 @@ export async function exportInventory(items) {
     'N° Inventario': sanitizeCell(item.numeroInventario),
     'N° Serial': sanitizeCell(item.numeroSerial),
     'Cargador': sanitizeCell(item.cargador),
-    'Fecha de Ingreso': item.fechaIngreso?.toDate ? item.fechaIngreso.toDate().toISOString().split('T')[0] : '',
+    'Fecha de Ingreso': isoDeTimestamp(item.fechaIngreso),
     'Persona Encargada': sanitizeCell(item.personaEncargada),
     'Observaciones': sanitizeCell(item.observaciones),
   }));
@@ -83,7 +83,7 @@ export async function exportInventory(items) {
   wsRef['!cols'] = [{ wch: 24 }, { wch: 20 }, { wch: 20 }];
   XLSX.utils.book_append_sheet(wb, wsRef, 'Referencia');
 
-  XLSX.writeFile(wb, `inventario_betrmedia_${new Date().toISOString().split('T')[0]}.xlsx`);
+  XLSX.writeFile(wb, `inventario_betrmedia_${hoyLocal()}.xlsx`);
 }
 
 // ── Exportar historial de un equipo individual ─
@@ -98,7 +98,7 @@ export async function exportItemHistory(item) {
     { Campo: 'Condición',         Valor: item.condicion ?? 'Usado' },
     { Campo: 'N° Inventario',     Valor: sanitizeCell(item.numeroInventario) },
     { Campo: 'N° Serial',         Valor: sanitizeCell(item.numeroSerial) },
-    { Campo: 'Fecha de Ingreso',  Valor: item.fechaIngreso?.toDate ? item.fechaIngreso.toDate().toISOString().split('T')[0] : '' },
+    { Campo: 'Fecha de Ingreso',  Valor: isoDeTimestamp(item.fechaIngreso) },
     { Campo: 'Persona Encargada', Valor: sanitizeCell(item.personaEncargada) },
     { Campo: 'Observaciones',     Valor: sanitizeCell(item.observaciones) },
   ];

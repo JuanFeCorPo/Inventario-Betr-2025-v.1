@@ -37,7 +37,7 @@ const StaffApp = ({ db, user, onLogout, onGuardarNombre }) => {
   else if (screen === 'maintenance') contenido = <MaintenanceScreen db={db} user={user} />;
   else if (screen === 'solicitudes') contenido = <SolicitudesScreen key={params.n} db={db} user={user} onNavigate={onNavigate} ticketInicial={params.ticketId} />;
   else if (screen === 'puestos') contenido = <PuestosScreen key={params.n} db={db} user={user} puestoInicial={params.puestoId} />;
-  else contenido = <InventoryDashboard db={db} user={user} onNavigate={onNavigate} filtro={params.filtro} filtroNonce={params.n} />;
+  else contenido = <InventoryDashboard db={db} user={user} onNavigate={onNavigate} filtro={params.filtro} equipoInicial={params.equipoId} filtroNonce={params.n} />;
 
   return (
     <AppShell user={user} screen={screen} onNavigate={onNavigate} onLogout={onLogout} onGuardarNombre={onGuardarNombre} resumen={resumen} avisos={avisos}>

@@ -3,6 +3,8 @@
 //  Distribución del inventario activo por antigüedad (fechaIngreso)
 // ─────────────────────────────────────────────
 
+import { diaDeTimestamp } from './format';
+
 const MS_POR_ANIO = 365.25 * 86_400_000;
 
 // Una sola escala de tono (más oscuro = más antiguo). A propósito no reutiliza los
@@ -17,7 +19,7 @@ export const BUCKETS_ANTIGUEDAD = [
 ];
 
 function toDate(value) {
-  return value?.toDate ? value.toDate() : null;
+  return diaDeTimestamp(value);
 }
 
 // Devuelve los buckets con equipos (los vacíos se omiten) y el total activo.

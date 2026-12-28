@@ -18,7 +18,7 @@ const letras = (a, b) => Array.from({ length: b.charCodeAt(0) - a.charCodeAt(0) 
 // Fecha en la celda sin correrse de día por la zona horaria
 const fechaExcel = (d) => (d ? new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())) : null);
 
-async function cargarPlantilla(codigo) {
+export async function cargarPlantilla(codigo) {
   const ExcelJS = (await import('exceljs')).default; // pesa: solo se carga al descargar
   const res = await fetch(`/plantillas/${codigo}.xlsx`);
   if (!res.ok) throw new Error(`No se encontró la plantilla ${codigo}`);
@@ -30,9 +30,13 @@ async function cargarPlantilla(codigo) {
 async function guardar(wb, d) {
   const ws = wb.worksheets[0];
   ws.name = d.nombre.replace(/[[\]:*?/\\]/g, ' ').slice(0, 31) || 'Hoja de vida';
+  await bajarExcel(wb, nombreArchivo(d));
+}
+
+export async function bajarExcel(wb, nombre) {
   const buf = await wb.xlsx.writeBuffer();
   const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  const a = Object.assign(document.createElement('a'), { href: url, download: `${nombreArchivo(d)}.xlsx` });
+  const a = Object.assign(document.createElement('a'), { href: url, download: `${nombre}.xlsx` });
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
@@ -149,12 +153,15 @@ export async function descargarExcelEquipo(d) {
 // Abre la hoja en una pestaña nueva con el diálogo de impresión ("Guardar como PDF").
 // Devuelve false si el navegador bloqueó la ventana.
 export function imprimirHoja(d) {
+  return abrirImpresion((logoUrl) => (d.codigo === 'F-MAN-02' ? htmlHojaPuesto(d, { logoUrl }) : htmlHojaEquipo(d, { logoUrl })));
+}
+
+export function abrirImpresion(crearHtml) {
   const win = window.open('', '_blank');
   if (!win) return false;
   const logoUrl = new URL(LOGO_HOJA, window.location.origin).href;
-  const html = d.codigo === 'F-MAN-02' ? htmlHojaPuesto(d, { logoUrl }) : htmlHojaEquipo(d, { logoUrl });
   win.document.open();
-  win.document.write(html);
+  win.document.write(crearHtml(logoUrl));
   win.document.close();
   const imprimir = () => { win.focus(); win.print(); };
   const logo = win.document.querySelector('img');

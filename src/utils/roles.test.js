@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { isStaffRole, isCompanyEmail, accessForUnregistered, sortUsers } from './roles';
+import { filtroUsuario } from './roles';
 
 const google = (email, emailVerified = true) =>
   ({ email, emailVerified, providerData: [{ providerId: 'google.com' }] });
@@ -55,5 +56,15 @@ describe('sortUsers', () => {
       { email: 'a@x.com' },
     ]).map(u => `${u.role ?? '-'}:${u.email}`);
     expect(out).toEqual(['Administrador:c@x.com', '-:a@x.com', 'Lector:b@x.com', 'Colaborador:a@x.com', 'Colaborador:z@x.com']);
+  });
+});
+
+describe('filtroUsuario', () => {
+  it('filtra por rol (sin rol = Lector) y por acceso', () => {
+    expect(filtroUsuario({}, 'Lector')).toBe(true);
+    expect(filtroUsuario({ role: 'Colaborador' }, 'Lector')).toBe(false);
+    expect(filtroUsuario({ role: 'Colaborador' }, 'todos')).toBe(true);
+    expect(filtroUsuario({ active: false }, 'inactivos')).toBe(true);
+    expect(filtroUsuario({}, 'inactivos')).toBe(false);
   });
 });

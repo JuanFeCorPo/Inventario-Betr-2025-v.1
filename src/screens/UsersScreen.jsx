@@ -1,10 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   collection, onSnapshot, doc, updateDoc, setDoc, query, Timestamp, arrayUnion
 } from 'firebase/firestore';
 import {
   Users, ArrowLeft, Shield, BookOpen,
-  ToggleLeft, ToggleRight, Loader2, UserCheck,
+  Loader2, UserCheck, Search, ChevronDown,
   UserX, UserPlus, X, History, AlertTriangle, User
 } from 'lucide-react';
 import { Button, Modal, EmptyState, Field, FormActions, Spinner, ToastHost } from '../components/ui';
@@ -12,11 +12,13 @@ import { fieldClass } from '../components/ui/fieldClasses';
 import { HistoryModal } from '../components/modals/OtherModals';
 import useAsyncAction from '../hooks/useAsyncAction';
 import useToast from '../hooks/useToast';
-import { ROLES, sortUsers } from '../utils/roles';
+import { ROLES, sortUsers, filtroUsuario } from '../utils/roles';
+import { coincide } from '../utils/buscar';
+import { teclasRadio, tabRadio } from '../hooks/usePopover';
 
-// Qué puede hacer cada rol (va en el title del selector).
+// Qué puede hacer cada rol (a la vista en "¿Qué puede hacer cada rol?").
 const ROLE_HELP = {
-  Administrador: 'Todo: editar, dar de baja, usuarios',
+  Administrador: 'Todo: edita y da de baja equipos, atiende tickets y maneja usuarios',
   Lector:        'Ve el inventario y puede añadir equipos',
   Colaborador:   'Solo su puesto y sus tickets; no ve el inventario',
 };
@@ -26,6 +28,9 @@ const ROLE_STYLE = {
   Lector:        { cls: 'bg-brand-slate/10 text-brand-slate border-brand-slate/20',   Icon: BookOpen },
   Colaborador:   { cls: 'bg-brand-bg text-brand-gray border-brand-border',             Icon: User },
 };
+
+// Filtros de la lista (ver filtroUsuario en utils/roles.js)
+const FILTROS = [['todos', 'Todos'], ['Administrador', 'Admin.'], ['Lector', 'Lectores'], ['Colaborador', 'Colaboradores'], ['inactivos', 'Sin acceso']];
 
 const RoleBadge = ({ role }) => {
   const { cls, Icon } = ROLE_STYLE[role] ?? ROLE_STYLE.Lector;
@@ -43,10 +48,28 @@ const RoleSelect = ({ user, disabled, onChange }) => (
     onChange={e => onChange(user, e.target.value)}
     aria-label={`Rol de ${user.email}`}
     title={disabled ? 'Es el único administrador activo' : ROLE_HELP[user.role ?? 'Lector']}
-    className="bg-white border border-brand-border text-brand-ink text-xs font-semibold pl-2.5 pr-7 h-8 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-orange/50 transition disabled:opacity-50 disabled:cursor-not-allowed">
+    className="w-full bg-white border border-brand-border text-brand-ink text-base sm:text-sm font-medium pl-2.5 pr-7 h-11 sm:h-9 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition disabled:opacity-50 disabled:cursor-not-allowed">
     {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
   </select>
 );
+
+// Dar Administrador se confirma: es el único rol que puede cambiar los demás.
+const ConfirmarAdminModal = ({ user, onClose, onConfirm }) => {
+  const ultimo = useRef(user);
+  if (user) ultimo.current = user;
+  const u = ultimo.current;
+  return (
+    <Modal isOpen={!!user} onClose={onClose} title="Dar rol de Administrador" size="sm">
+      <p className="text-sm text-brand-slate">
+        <span className="font-semibold text-brand-ink">{u?.nombre || u?.email}</span> podrá editar y eliminar equipos, atender tickets y cambiar el rol o el acceso de cualquier persona, incluido el tuyo.
+      </p>
+      <FormActions>
+        <Button variant="secondary" type="button" onClick={onClose}>Cancelar</Button>
+        <Button type="button" onClick={onConfirm}>Dar Administrador</Button>
+      </FormActions>
+    </Modal>
+  );
+};
 
 // Modal para registrar un usuario ya existente en Firebase Auth
 const AddUserModal = ({ isOpen, onClose, onAdd }) => {
@@ -73,10 +96,13 @@ const AddUserModal = ({ isOpen, onClose, onAdd }) => {
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Registrar usuario" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} title="Registrar cuenta con contraseña" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <Field label="UID de Firebase" required error={errors.uid}
-          hint="Está en Firebase Console → Authentication → Users.">
+        <p className="text-sm text-brand-slate">
+          Solo para quien no usa Google de Betrmedia. Si la persona tiene correo @betrmedia.com, no la registres aquí: pídele que entre con Google y luego cambia su rol en la lista.
+        </p>
+        <Field label="Código de la cuenta (UID)" required error={errors.uid}
+          hint="Crea la cuenta en Firebase → Authentication → Users y copia su “User UID”.">
           <input value={uid} onChange={e => { setUid(e.target.value); setErrors(p => ({ ...p, uid: '' })); }}
             placeholder="Ej: abc123xyz…" autoFocus autoComplete="off" aria-required="true"
             aria-invalid={!!errors.uid} className={fieldClass} />
@@ -110,6 +136,9 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
   const [pageError,  setPageError]  = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [historyUser, setHistoryUser] = useState(null);
+  const [porConfirmar, setPorConfirmar] = useState(null); // a quién se le va a dar Administrador
+  const [term, setTerm] = useState('');
+  const [filtro, setFiltro] = useState('todos');
   const { toast, show: showToast, dismiss: dismissToast } = useToast();
 
   useEffect(() => {
@@ -129,8 +158,10 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
     try {
       const entry = { timestamp: Timestamp.now(), user: currentUser.email, action: actionLabel };
       await updateDoc(doc(db, 'users', userId), { ...changes, history: arrayUnion(entry) });
+      return true;
     } catch (e) {
       setPageError('No se pudo actualizar el usuario. Verifica tu conexión o permisos.');
+      return false;
     } finally {
       setSaving(null);
     }
@@ -146,48 +177,71 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
   const isLastActiveAdmin = (user) =>
     user.role === 'Administrador' && (user.active ?? true) && activeAdminCount <= 1;
 
+  const nombreDe = (user) => user.nombre || user.email;
+  const deshacer = (user, cambios, accion) => ({
+    ms: 10000,
+    action: { label: 'Deshacer', onClick: async () => { if (await updateUser(user.id, cambios, accion)) showToast(`Se deshizo el cambio de ${nombreDe(user)}`); } },
+  });
+  const aplicarRol = async (user, newRole) => {
+    const antes = user.role ?? 'Lector';
+    if (await updateUser(user.id, { role: newRole }, `Rol cambiado a "${newRole}".`)) {
+      showToast(`${nombreDe(user)} ahora es ${newRole}`, deshacer(user, { role: antes }, `Se deshizo el cambio de rol: vuelve a "${antes}".`));
+    }
+  };
+
   const changeRole = (user, newRole) => {
     if (newRole === (user.role ?? 'Lector')) return;
     if (isLastActiveAdmin(user)) {
       setPageError('No puedes quitarle el rol de Administrador: es el único administrador activo.');
       return;
     }
-    updateUser(user.id, { role: newRole }, `Rol cambiado a "${newRole}".`);
+    if (newRole === 'Administrador') { setPorConfirmar(user); return; }
+    aplicarRol(user, newRole);
   };
 
-  const toggleActive = (user) => {
+  const toggleActive = async (user) => {
     if (isLastActiveAdmin(user)) {
       setPageError('No puedes desactivar al único administrador activo.');
       return;
     }
     const newActive = !(user.active ?? true);
-    updateUser(user.id, { active: newActive }, newActive ? 'Acceso activado.' : 'Acceso desactivado.');
+    if (await updateUser(user.id, { active: newActive }, newActive ? 'Acceso activado.' : 'Acceso desactivado.')) {
+      showToast(newActive ? `${nombreDe(user)} ya puede entrar` : `${nombreDe(user)} ya no puede entrar`,
+        deshacer(user, { active: !newActive }, newActive ? 'Se deshizo: acceso desactivado.' : 'Se deshizo: acceso activado.'));
+    }
   };
 
+  const conteo = (f) => users.filter(u => filtroUsuario(u, f)).length;
+  const lista = useMemo(
+    () => sortUsers(users.filter(u => filtroUsuario(u, filtro) && coincide(term, [u.nombre, u.email]))),
+    [users, filtro, term],
+  );
+
   return (
-    <div className="min-h-screen bg-brand-bg font-sans">
+    <main className="min-h-screen bg-brand-bg font-sans">
       <div className="fixed inset-0 bg-glow pointer-events-none" />
 
       <AddUserModal isOpen={showAddModal} onClose={() => setShowAddModal(false)} onAdd={addUser} />
+      <ConfirmarAdminModal user={porConfirmar} onClose={() => setPorConfirmar(null)} onConfirm={() => { const u = porConfirmar; setPorConfirmar(null); aplicarRol(u, 'Administrador'); }} />
 
       <div className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
 
         {/* Header */}
-        <header className="flex items-center justify-between gap-4 mb-8">
+        <header className="flex items-center justify-between gap-4 mb-5">
           <div className="flex items-center gap-4">
             {onBack && <button onClick={onBack} aria-label="Volver al inventario" title="Volver al inventario"
               className="p-2.5 vidrio rounded-xl transition text-brand-slate hover:text-brand-ink">
               <ArrowLeft size={18} />
             </button>}
             <div>
-              <h1 className="text-xl font-bold text-brand-ink">Gestión de usuarios</h1>
-              <p className="text-xs text-brand-gray mt-0.5">Solo los usuarios registrados aquí pueden acceder al sistema</p>
+              <h1 className="text-xl font-bold text-brand-ink">Usuarios</h1>
+              <p className="text-xs text-brand-gray mt-0.5">{loading ? 'Cargando…' : `${users.length} personas · ${conteo('inactivos')} sin acceso`}</p>
             </div>
           </div>
-          <button onClick={() => setShowAddModal(true)} aria-label="Registrar usuario"
-            className="flex items-center gap-2 vidrio-naranja text-sm font-semibold px-4 py-2.5 rounded-xl transition flex-shrink-0">
+          <button onClick={() => setShowAddModal(true)} aria-label="Registrar cuenta con contraseña"
+            className="flex items-center gap-2 vidrio text-brand-slate hover:text-brand-ink text-sm font-medium px-4 h-11 sm:h-10 rounded-xl transition flex-shrink-0">
             <UserPlus size={15} />
-            <span className="hidden sm:inline">Registrar usuario</span>
+            <span className="hidden sm:inline">Registrar cuenta con contraseña</span>
           </button>
         </header>
 
@@ -202,112 +256,96 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
           </div>
         )}
 
-        {/* Aviso de seguridad */}
-        <div className="bg-brand-orange/8 border border-brand-orange/20 rounded-2xl p-4 mb-6 flex items-start gap-3">
-          <Shield size={18} className="text-brand-ember flex-shrink-0 mt-0.5" />
-          <div className="text-sm">
-            <p className="font-semibold text-brand-ink">Acceso controlado</p>
-            <p className="text-brand-slate mt-0.5">
-              Los colaboradores entran con su cuenta de Google de la empresa y quedan como <span className="font-medium text-brand-ink">Colaborador</span>.
-              Las cuentas con contraseña se crean en <span className="font-medium text-brand-ink">Firebase → Authentication</span> y se registran aquí con su UID.
+        <details className="group bg-white border border-brand-border rounded-2xl shadow-card mb-4">
+          <summary className="flex items-center justify-between gap-2 px-4 min-h-11 py-2.5 cursor-pointer text-sm font-semibold text-brand-ink list-none rounded-2xl hover:bg-brand-bg/50 [&::-webkit-details-marker]:hidden">
+            Cómo dar acceso y qué puede hacer cada rol
+            <ChevronDown size={16} className="text-brand-gray transition-transform group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <div className="px-4 pb-4 pt-1 space-y-3 text-sm text-brand-slate">
+            <p>
+              Con correo de Betrmedia no hay que registrar a nadie: la persona entra con Google, queda como <span className="font-medium text-brand-ink">Colaborador</span> y, si es de T.I., aquí le cambias el rol.
             </p>
+            <dl className="grid sm:grid-cols-[130px_1fr] gap-x-4 gap-y-1 sm:gap-y-2">
+              {ROLES.map(r => (
+                <div key={r} className="contents">
+                  <dt className="font-semibold text-brand-ink">{r}</dt>
+                  <dd className="mb-1.5 sm:mb-0">{ROLE_HELP[r]}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </details>
+
+        {/* Buscar y filtrar */}
+        <div className="flex flex-col lg:flex-row lg:items-center gap-3 mb-4">
+          <div className="relative flex-1">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-gray pointer-events-none" aria-hidden="true" />
+            <input value={term} onChange={e => setTerm(e.target.value)} placeholder="Buscar por nombre o correo" aria-label="Buscar usuarios por nombre o correo"
+              className="w-full bg-white border border-brand-border text-brand-ink placeholder-brand-gray pl-9 pr-11 h-11 sm:h-10 rounded-xl text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition shadow-sm" />
+            {term && (
+              <button type="button" onClick={() => setTerm('')} aria-label="Limpiar búsqueda"
+                className="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-brand-gray hover:text-brand-ink">
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <div role="radiogroup" aria-label="Mostrar" onKeyDown={teclasRadio} className="grid grid-cols-6 sm:flex gap-1 p-1 vidrio rounded-xl">
+            {FILTROS.map(([k, label], i) => (
+              <button key={k} type="button" role="radio" aria-checked={filtro === k} tabIndex={tabRadio(filtro === k)} onClick={() => setFiltro(k)}
+                className={`${i < 3 ? 'col-span-2' : 'col-span-3'} h-11 sm:h-8 px-2 sm:px-3 rounded-lg text-[13px] sm:text-sm font-medium transition whitespace-nowrap ${filtro === k ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>
+                {label} <span className="tabular-nums">{conteo(k)}</span>
+              </button>
+            ))}
           </div>
         </div>
 
         {/* Lista */}
         <div className="bg-white border border-brand-border rounded-2xl shadow-card overflow-hidden">
-          <div className="hidden sm:grid grid-cols-[1fr_160px_120px_100px] gap-4 px-6 py-3 border-b border-brand-border bg-brand-bg/50">
-            <p className="text-xs font-semibold text-brand-gray uppercase tracking-wider">Usuario</p>
-            <p className="text-xs font-semibold text-brand-gray uppercase tracking-wider">Rol</p>
-            <p className="text-xs font-semibold text-brand-gray uppercase tracking-wider">Acceso</p>
-            <p className="text-xs font-semibold text-brand-gray uppercase tracking-wider text-center">Acciones</p>
-          </div>
-
           {loading ? (
             <div className="flex flex-col items-center gap-3 py-16 text-brand-gray">
               <Loader2 size={24} className="animate-spin text-brand-ember" />
               <span className="text-sm">Cargando usuarios…</span>
             </div>
-          ) : users.length === 0 ? (
-            <EmptyState icon={<Users size={32} />} title="No hay usuarios registrados aún." />
+          ) : lista.length === 0 ? (
+            <EmptyState icon={<Users size={32} />} title={users.length === 0 ? 'No hay usuarios registrados aún.' : 'Nadie coincide con esta búsqueda.'}
+              action={users.length > 0 && <Button variant="secondary" size="sm" onClick={() => { setTerm(''); setFiltro('todos'); }}>Ver todos</Button>} />
           ) : (
             <ul className="divide-y divide-brand-border">
-              {sortUsers(users).map(user => {
-                const isActive  = user.active ?? true;
-                const isSelf    = user.id === currentUser.uid;
-                const isSaving  = saving === user.id;
+              {lista.map(user => {
+                const isActive    = user.active ?? true;
+                const isSelf      = user.id === currentUser.uid;
+                const isSaving    = saving === user.id;
                 const isLastAdmin = isLastActiveAdmin(user);
-
                 return (
-                  <li key={user.id}
-                    className={`px-4 sm:px-6 py-4 transition-colors ${!isActive ? 'opacity-50 bg-brand-bg/30' : 'hover:bg-brand-bg/30'}`}>
-
-                    {/* Mobile */}
-                    <div className="sm:hidden space-y-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="font-semibold text-brand-ink text-sm truncate">{user.nombre || user.email}</p>
-                          {user.nombre && <p className="text-xs text-brand-gray truncate">{user.email}</p>}
-                          {isSelf && <span className="text-xs text-brand-ember">← Tú</span>}
-                        </div>
-                        {isSelf
-                          ? <RoleBadge role={user.role ?? 'Lector'} />
-                          : <RoleSelect user={user} disabled={isSaving || isLastAdmin} onChange={changeRole} />}
-                      </div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <button onClick={() => setHistoryUser(user)}
-                          className="flex items-center gap-1.5 text-xs vidrio text-blue-700 px-3 py-2 rounded-lg font-medium transition">
-                          <History size={12} /> Historial
-                        </button>
-                        {!isSelf && (<>
-                          <button onClick={() => toggleActive(user)} disabled={isSaving || isLastAdmin}
-                            title={isLastAdmin ? 'Es el único administrador activo' : undefined}
-                            className={`flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg font-medium transition disabled:opacity-40 border
-                              ${isActive ? 'bg-rose-50 text-rose-600 border-rose-100' : 'bg-emerald-50 text-emerald-600 border-emerald-100'}`}>
-                            {isActive ? <UserX size={12} /> : <UserCheck size={12} />}
-                            {isActive ? 'Desactivar' : 'Activar'}
-                          </button>
-                        </>)}
-                      </div>
+                  <li key={user.id} className={`flex flex-wrap items-center gap-x-3 gap-y-2.5 px-4 sm:px-5 py-3 ${isActive ? '' : 'bg-brand-bg/60'}`}>
+                    <div className="min-w-0 flex-1 basis-[calc(100%-3.5rem)] sm:basis-0">
+                      <p className="flex items-center gap-2 text-sm font-semibold text-brand-ink">
+                        <span className="truncate">{user.nombre || user.email}</span>
+                        {isSelf && <span className="text-xs font-medium text-brand-ember flex-shrink-0">Tú</span>}
+                        {!isActive && <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-white border border-brand-border text-brand-slate flex-shrink-0">Sin acceso</span>}
+                        {isSaving && <Loader2 size={14} className="animate-spin text-brand-ember flex-shrink-0" aria-label="Guardando" />}
+                      </p>
+                      {user.nombre && <p className="text-xs text-brand-gray truncate">{user.email}</p>}
                     </div>
-
-                    {/* Desktop */}
-                    <div className="hidden sm:grid grid-cols-[1fr_160px_120px_100px] gap-4 items-center">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-brand-ink text-sm truncate">{user.nombre || user.email}</p>
-                        {user.nombre && <p className="text-xs text-brand-gray truncate">{user.email}</p>}
-                        {isSelf && <span className="text-xs text-brand-ember">← Tu cuenta</span>}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {isSelf
-                          ? <RoleBadge role={user.role ?? 'Lector'} />
-                          : <RoleSelect user={user} disabled={isSaving || isLastAdmin} onChange={changeRole} />}
-                        {isSaving && <Loader2 size={14} className="animate-spin text-brand-ember" />}
-                      </div>
-                      <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${isActive ? 'text-emerald-600' : 'text-brand-gray'}`}>
-                        {isActive
-                          ? <><ToggleRight size={16} className="text-emerald-500" /> Activo</>
-                          : <><ToggleLeft size={16} /> Inactivo</>}
-                      </span>
-                      <div className="flex items-center justify-center gap-2">
-                        <button onClick={() => setHistoryUser(user)}
-                          title="Ver historial"
-                          aria-label={`Ver historial de ${user.email}`}
-                          className="p-2 rounded-lg vidrio text-brand-slate hover:text-blue-600 transition">
-                          <History size={15} />
+                    <div className="order-1 sm:order-none flex-1 sm:flex-none sm:w-40">
+                      {isSelf
+                        ? <RoleBadge role={user.role ?? 'Lector'} />
+                        : <RoleSelect user={user} disabled={isSaving || isLastAdmin} onChange={changeRole} />}
+                    </div>
+                    <button type="button" onClick={() => setHistoryUser(user)} title="Ver historial" aria-label={`Ver historial de ${user.email}`}
+                      className="w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg vidrio text-brand-slate hover:text-brand-ink transition">
+                      <History size={15} aria-hidden="true" />
+                    </button>
+                    <div className="order-2 sm:order-none sm:w-28">
+                      {!isSelf && (
+                        <button type="button" onClick={() => toggleActive(user)} disabled={isSaving || isLastAdmin}
+                          title={isLastAdmin ? 'Es el único administrador activo' : undefined}
+                          aria-label={isActive ? `Desactivar acceso de ${user.email}` : `Activar acceso de ${user.email}`}
+                          className={`w-full h-11 sm:h-9 px-3 flex items-center justify-center gap-1.5 text-xs font-semibold rounded-lg vidrio transition disabled:opacity-50 ${isActive ? 'text-rose-700' : 'text-emerald-800'}`}>
+                          {isActive ? <UserX size={14} aria-hidden="true" /> : <UserCheck size={14} aria-hidden="true" />}
+                          {isActive ? 'Desactivar' : 'Activar'}
                         </button>
-                        {isSelf ? (
-                          <span className="text-xs text-brand-gray italic">—</span>
-                        ) : (<>
-                          <button onClick={() => toggleActive(user)} disabled={isSaving || isLastAdmin}
-                            title={isLastAdmin ? 'Es el único administrador activo' : (isActive ? 'Desactivar acceso' : 'Activar acceso')}
-                            aria-label={isActive ? `Desactivar acceso de ${user.email}` : `Activar acceso de ${user.email}`}
-                            className={`p-2 rounded-lg transition disabled:opacity-40
-                              ${isActive ? 'text-brand-slate hover:text-rose-600 hover:bg-rose-50' : 'text-brand-slate hover:text-emerald-600 hover:bg-emerald-50'}`}>
-                            {isActive ? <UserX size={15} /> : <UserCheck size={15} />}
-                          </button>
-                        </>)}
-                      </div>
+                      )}
                     </div>
                   </li>
                 );
@@ -316,7 +354,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
           )}
         </div>
         <p className="text-xs text-brand-gray text-center mt-4">
-          Un usuario inactivo no puede entrar aunque su clave sea válida.
+          Quien está sin acceso no puede entrar, ni con Google ni con contraseña.
         </p>
       </div>
 
@@ -324,7 +362,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
 
       <HistoryModal isOpen={!!historyUser} onClose={() => setHistoryUser(null)}
         item={historyUser ? { nombre: historyUser.nombre || historyUser.email, history: historyUser.history } : null} />
-    </div>
+    </main>
   );
 };
 

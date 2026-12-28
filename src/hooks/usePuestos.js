@@ -200,6 +200,25 @@ const usePuestos = (db, user) => {
     await batch.commit();
   };
 
+  // ── Mantenimiento preventivo de varios equipos a la vez ──
+  // `lista`: [{ item, puesto }] (puesto = null si está en stock). Deja lo mismo que registrarlos
+  // uno por uno; hasta 150 van en un solo lote: se guardan todos o ninguno.
+  const registrarPreventivos = async (lista, { fecha, descripcion }) => {
+    const LOTE = 150; // 3 escrituras por equipo; Firestore admite 500 por lote
+    const fechaTs = fechaATimestamp(fecha);
+    const desc = descripcion.trim();
+    for (let i = 0; i < lista.length; i += LOTE) {
+      const batch = writeBatch(db);
+      for (const { item, puesto } of lista.slice(i, i + LOTE)) {
+        if (puesto) puestoLog(batch, puesto.id, { tipo: 'preventivo', fecha: fechaTs, descripcion: desc, equipoId: item.id });
+        if (fechaTs.toMillis() > (item.ultimoMantenimiento?.toMillis?.() ?? 0)) batch.update(doc(db, EQUIPOS_PATH, item.id), { ultimoMantenimiento: fechaTs });
+        equipoLog(batch, item.id, `Mantenimiento preventivo realizado${puesto ? ` (puesto "${puesto.nombre}")` : ''}.\n${desc}`,
+          { tipo: 'preventivo', fecha: fechaTs, descripcion: desc, responsable: user.nombre || user.email });
+      }
+      await batch.commit();
+    }
+  };
+
   // ── Importar las hojas de vida de Excel (una sola vez) ──
   // Recibe el resultado de prepararImportacion (utils/importarHojas.js) y lo
   // escribe en lotes. Los puestos van primero: si algo falla a mitad, la
@@ -380,7 +399,7 @@ const usePuestos = (db, user) => {
     });
   };
 
-  return { puestos, archivados, hayImportados, loading, archivarPuesto, reactivarPuesto, pasarAOtroPuesto, eliminarPuesto, savePuesto, asignarEquipo, retirarEquipo, reemplazarEquipo, trasladarEquipo, registrarEvento, importarHojas };
+  return { puestos, archivados, hayImportados, loading, archivarPuesto, reactivarPuesto, pasarAOtroPuesto, eliminarPuesto, savePuesto, asignarEquipo, retirarEquipo, reemplazarEquipo, trasladarEquipo, registrarEvento, registrarPreventivos, importarHojas };
 };
 
 // Historial en vivo de un puesto, más reciente primero.

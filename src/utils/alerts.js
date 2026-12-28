@@ -54,9 +54,9 @@ export function computeAlerts(items) {
     alerts.push({
       id: 'stale-items',
       severity: 'medium',
-      message: `${stale.length} equipo${stale.length !== 1 ? 's' : ''} llevan más de ${STALE_DAYS_THRESHOLD} días sin salir de Mantenimiento/Fuera de Servicio.`,
-      filterStatus: null, // se resuelve en el dashboard mostrando ambos estados
-      staleFilter: true,
+      message: `${stale.length} equipo${stale.length !== 1 ? 's llevan' : ' lleva'} más de ${STALE_DAYS_THRESHOLD} días en mantenimiento o fuera de servicio.`,
+      filterCategory: 'Todos',
+      filterStatus: 'Detenidos', // En Mantenimiento + Fuera de Servicio (ver InventoryDashboard)
     });
   }
 

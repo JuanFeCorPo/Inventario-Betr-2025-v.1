@@ -44,7 +44,6 @@ const GLIFO = {
 const FilaTicket = ({ ticket: t, onAbrir }) => {
   const nueva = tieneRespuestaNueva(t);
   const g = GLIFO[t.estado] ?? GLIFO.recibido;
-  const resuelto = t.estado === 'resuelto';
   return (
     <li>
       <button type="button" onClick={() => onAbrir(t.id)}
@@ -52,14 +51,14 @@ const FilaTicket = ({ ticket: t, onAbrir }) => {
         <span className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${g.cls}`} aria-hidden="true">
           <g.icon size={18} />
         </span>
-        <span className={`min-w-0 flex-1 ${resuelto && !nueva ? 'opacity-75' : ''}`}>
+        <span className="min-w-0 flex-1">
           <span className="sr-only">{ESTADOS_TICKET[t.estado]?.label}. </span>
           <span className="flex items-center gap-2">
             <span className="text-sm font-semibold text-brand-ink truncate">{tituloColab(t)}</span>
             {nueva && <EtiquetaNueva />}
           </span>
           <span className={`block text-xs mt-0.5 truncate ${t.estado === 'en_proceso' ? 'text-brand-slate font-medium' : 'text-brand-gray'}`}>{lineaParaColaborador(t)}</span>
-          <span className="block text-xs text-brand-gray/90 mt-0.5 truncate">{t.descripcion}</span>
+          <span className="block text-xs text-brand-gray mt-0.5 truncate">{t.descripcion}</span>
         </span>
         <ChevronRight size={16} className="text-brand-gray flex-shrink-0" aria-hidden="true" />
       </button>
@@ -209,7 +208,7 @@ const MiPuesto = ({ puesto, equipos, onReportar }) => {
                         {aviso ? aviso.txt : <>Nº <span className="font-mono">{e.numeroInventario || '—'}</span></>}
                       </span>
                     </span>
-                    <span className="flex items-center gap-1 text-xs font-medium text-brand-amber opacity-80 group-hover:opacity-100 transition-opacity flex-shrink-0" aria-hidden="true">
+                    <span className="flex items-center gap-1 text-xs font-medium text-brand-amber flex-shrink-0" aria-hidden="true">
                       <MessageSquareWarning size={14} /><span className="hidden sm:inline">Reportar</span>
                     </span>
                   </button>

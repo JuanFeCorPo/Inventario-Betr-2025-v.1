@@ -39,14 +39,14 @@ const AlertsBell = ({ alerts, onGoTo, onDismiss, botonClassName = 'w-10 h-10 vid
                   <p className={`text-sm flex-1 ${isHigh ? 'text-rose-700' : 'text-amber-800'}`}>
                     {alert.message}
                     {clickable && (
-                      <button onClick={() => { onGoTo(alert); setOpen(false); }} className="ml-2 font-semibold underline hover:no-underline">
+                      <button onClick={() => { onGoTo(alert); setOpen(false); }} className="ml-1 px-2 py-1 -my-1 font-semibold underline hover:no-underline">
                         Ver
                       </button>
                     )}
                   </p>
                   {!alert.noDescartable && (
                     <button onClick={() => onDismiss(alert.id)} aria-label="Descartar aviso por 15 días" title="Descartar por 15 días"
-                      className={`flex-shrink-0 w-6 h-6 -m-1 flex items-center justify-center rounded-md ${isHigh ? 'text-rose-400 hover:text-rose-600' : 'text-amber-600 hover:text-amber-800'}`}>
+                      className={`flex-shrink-0 w-11 h-11 -m-3 sm:w-7 sm:h-7 sm:-m-1 flex items-center justify-center rounded-md ${isHigh ? 'text-rose-700 hover:text-rose-900' : 'text-amber-800 hover:text-amber-950'}`}>
                       <X size={14} />
                     </button>
                   )}

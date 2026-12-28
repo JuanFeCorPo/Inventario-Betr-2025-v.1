@@ -1,0 +1,154 @@
+// ─────────────────────────────────────────────
+//  Cronograma del año con el aspecto del formato F-MAN-01: P (programado, MC azul)
+//  y E (ejecutado, verde). Lo ejecutado llega solo de los puestos y los equipos.
+//  T.I.: tocar el nombre o un mes del renglón E registra el mantenimiento;
+//  con "Programar" activo, tocar un mes del renglón P lo pone o lo quita.
+// ─────────────────────────────────────────────
+
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { CalendarCog, ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Search, X } from 'lucide-react';
+import { Button, Spinner } from '../ui';
+import useCronograma from '../../hooks/useCronograma';
+import { MESES, PRIMER_ANIO, alternarMes, buscarFilas, fechaSugerida, leFalta, mesFuturo, resumenCronograma } from '../../utils/cronograma';
+import { descargarCronogramaExcel, imprimirCronograma } from '../../utils/cronogramaExport';
+
+const TD = 'border-b border-r border-brand-border text-center';
+const MC = 'bg-[#1155CC] text-white font-semibold';
+const EJ = 'bg-[#00FF00] text-black font-semibold';
+
+const Fila = memo(({ f, anio, isAdmin, programando, onRegistrar, onPlan }) => {
+  const registrable = isAdmin && f.item.estado !== 'De Baja';
+  const fuera = f.rango >= 4 ? 'bg-[#F4CCCC]' : 'bg-white';
+  return (
+    <tbody>
+      <tr className="h-7">
+        <td rowSpan={2} className={`${TD} text-brand-slate tabular-nums`}>{f.n}</td>
+        <td rowSpan={2} className={`${TD} hidden md:table-cell font-mono whitespace-nowrap px-2 ${fuera}`}>{f.codigo}</td>
+        <th scope="rowgroup" rowSpan={2} className={`${TD} sticky left-0 z-10 font-medium text-brand-ink ${fuera}`}>
+          {registrable ? (
+            <button type="button" onClick={() => onRegistrar(f)} title="Registrar mantenimiento"
+              className="w-full min-h-14 px-2 py-1 hover:underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#B86E00]">
+              {f.nombre}<span className="md:hidden block font-mono font-normal text-[11px] text-brand-slate">{f.codigo}</span>
+              <span className="sr-only">, registrar mantenimiento</span>
+            </button>
+          ) : <span className="block px-2 py-1">{f.nombre}<span className="md:hidden block font-mono font-normal text-[11px] text-brand-slate">{f.codigo}</span></span>}
+        </th>
+        <td className={`${TD} text-brand-slate`}><abbr title="Programado" className="no-underline">P</abbr></td>
+        {MESES.map((m, i) => {
+          const si = f.plan.includes(i + 1);
+          return (
+            <td key={m} className={`${TD} p-0 h-7 ${si ? MC : programando ? 'bg-sky-50' : ''}`}>
+              {programando ? (
+                <button type="button" aria-pressed={si} aria-label={`${f.nombre}: programar en ${m}`} onClick={() => onPlan(f, i + 1)}
+                  className="block w-full h-7 hover:bg-[#1155CC]/20 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#B86E00]">{si ? 'MC' : ''}</button>
+              ) : si ? 'MC' : null}
+            </td>
+          );
+        })}
+        <td rowSpan={2} className="border-b border-brand-border px-3 py-1 text-left text-brand-slate">
+          {f.observaciones.map(o => <p key={o.mes}><span className="font-semibold text-brand-ink">{MESES[o.mes - 1]}:</span> {o.texto}</p>)}
+        </td>
+      </tr>
+      <tr className="h-7">
+        <td className={`${TD} text-brand-slate`}><abbr title="Ejecutado" className="no-underline">E</abbr></td>
+        {MESES.map((m, i) => {
+          const si = f.hechos.has(i + 1);
+          const tocable = registrable && !programando && !si && !mesFuturo(anio, i + 1);
+          return (
+            <td key={m} className={`${TD} p-0 h-7 ${si ? EJ : ''}`}>
+              {/* Atajo del mouse: con teclado se registra desde el nombre (una parada por fila, no doce) */}
+              {si ? 'E' : tocable ? <button type="button" tabIndex={-1} aria-hidden="true" title={`Registrar en ${m.toLowerCase()}`} onClick={() => onRegistrar(f, i + 1)} className="block w-full h-7 hover:bg-[#00FF00]/30" /> : null}
+            </td>
+          );
+        })}
+      </tr>
+    </tbody>
+  );
+});
+Fila.displayName = 'Fila';
+
+const CronogramaView = ({ db, isAdmin, items, puestos, archivados, onRegister, showToast }) => {
+  const actual = new Date().getFullYear();
+  const [anio, setAnio] = useState(actual);
+  const [term, setTerm] = useState('');
+  const [soloFaltan, setSoloFaltan] = useState(false);
+  const [programando, setProgramando] = useState(false);
+  const [generando, setGenerando] = useState(false);
+  const todos = useMemo(() => [...puestos, ...archivados], [puestos, archivados]);
+  const { filas, loading, incompleto, guardarPlan } = useCronograma(db, { items, puestos: todos, anio });
+  const resumen = useMemo(() => resumenCronograma(filas), [filas]);
+  const visibles = useMemo(() => buscarFilas(soloFaltan ? filas.filter(leFalta) : filas, term), [filas, soloFaltan, term]);
+
+  const registrar = useCallback((f, mes) => onRegister({
+    item: f.item, ubic: { puesto: f.puesto, titulo: f.nombre }, fechaInicial: mes ? fechaSugerida(anio, mes) : null,
+  }), [onRegister, anio]);
+  // Siempre la versión vigente, sin volver a pintar todas las filas por cada cambio
+  const planRef = useRef(null);
+  planRef.current = (f, mes) => guardarPlan(f.item, alternarMes(f.plan, mes)).catch(() => showToast('No se pudo guardar. Revisa tu conexión.'));
+  const cambiarPlan = useCallback((f, mes) => planRef.current(f, mes), []);
+
+  const excel = async () => {
+    setGenerando(true);
+    try { await descargarCronogramaExcel(filas, anio); }
+    catch (e) { console.error(e); showToast('No se pudo generar el Excel. Intenta de nuevo.'); }
+    finally { setGenerando(false); }
+  };
+  const pdf = () => { if (!imprimirCronograma(filas, anio)) showToast('El navegador bloqueó la ventana: permite las ventanas emergentes para este sitio.'); };
+
+  const bloqueado = loading || incompleto; // no descargar un documento al que le falten datos
+  const boton = 'flex items-center gap-1.5';
+  const flecha = 'w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg vidrio text-brand-slate hover:text-brand-ink disabled:opacity-40';
+  return (
+    <section aria-label={`Cronograma ${anio}`}>
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <div className="flex items-center gap-1">
+          <button type="button" aria-label="Año anterior" disabled={anio <= PRIMER_ANIO} onClick={() => setAnio(a => a - 1)} className={flecha}><ChevronLeft size={16} /></button>
+          <p aria-live="polite" className="w-14 text-center text-lg font-bold tabular-nums text-brand-ink">{anio}</p>
+          <button type="button" aria-label="Año siguiente" disabled={anio > actual} onClick={() => setAnio(a => a + 1)} className={flecha}><ChevronRight size={16} /></button>
+        </div>
+        <div className="relative flex-1 basis-full sm:basis-56">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-gray pointer-events-none" aria-hidden="true" />
+          <input value={term} onChange={e => setTerm(e.target.value)} placeholder="Buscar puesto, persona o Nº" aria-label="Buscar en el cronograma"
+            className="w-full bg-white border border-brand-border text-brand-ink placeholder-brand-gray pl-9 pr-11 h-11 sm:h-9 rounded-xl text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#B86E00]" />
+          {term && <button type="button" onClick={() => setTerm('')} aria-label="Limpiar búsqueda" className="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-9 flex items-center justify-center text-brand-gray hover:text-brand-ink"><X size={14} /></button>}
+        </div>
+        <Button size="sm" variant="secondary" aria-pressed={soloFaltan} onClick={() => setSoloFaltan(v => !v)} className={soloFaltan ? '!bg-brand-ink !text-white' : ''}>Sin ejecutar · {loading ? '…' : resumen.faltan}</Button>
+        {isAdmin && <Button size="sm" variant="secondary" aria-pressed={programando} onClick={() => setProgramando(v => !v)} className={`${boton} ${programando ? '!bg-brand-ink !text-white' : ''}`}><CalendarCog size={14} aria-hidden="true" /> {programando ? 'Listo' : 'Programar'}</Button>}
+        <Button size="sm" variant="secondary" disabled={bloqueado || generando} onClick={excel} className={boton}>{generando ? <Spinner size="sm" /> : <FileSpreadsheet size={14} aria-hidden="true" />} Excel</Button>
+        <Button size="sm" variant="secondary" disabled={bloqueado} onClick={pdf} className={boton}><FileText size={14} aria-hidden="true" /> PDF</Button>
+      </div>
+
+      {incompleto && <p role="alert" className="mb-3 text-sm text-rose-700">No se pudo leer todo el historial. Recarga la página antes de descargar.</p>}
+      <p className="mb-2 text-xs text-brand-slate" role="status">
+        {loading ? 'Leyendo los mantenimientos registrados…'
+          : programando ? 'Toca un mes del renglón P para programarlo o quitarlo. Se guarda al instante.'
+            : `${resumen.programados} programados · ${resumen.ejecutados} ejecutados${isAdmin ? '. Toca un nombre, o un mes del renglón E, para registrar.' : ''}`}
+      </p>
+
+      <div className="bg-white border border-brand-border rounded-2xl shadow-card overflow-auto max-h-[78vh] relative" tabIndex={0} role="region" aria-label="Tabla del cronograma">
+        <table className="w-full min-w-[980px] md:min-w-[1240px] text-xs border-separate border-spacing-0">
+          <caption className="sr-only">Cronograma de mantenimiento de equipos e infraestructura {anio}, F-MAN-01</caption>
+          <thead className="sticky top-0 z-20 bg-white">
+            <tr className="h-10">
+              <th scope="col" className={`${TD} w-10 font-semibold`}>Item</th>
+              <th scope="col" className={`${TD} hidden md:table-cell w-28 font-semibold`}>Código</th>
+              <th scope="col" className={`${TD} sticky left-0 z-10 bg-white w-36 md:w-48 font-semibold`}>Nombre del equipo</th>
+              <td className={`${TD} w-6`} />
+              {MESES.map(m => <th key={m} scope="col" className={`${TD} w-11 md:w-14 font-medium`}><abbr title={m} className="no-underline">{m.slice(0, 3)}</abbr></th>)}
+              <th scope="col" className="border-b border-brand-border font-semibold px-3 text-left">Observaciones</th>
+            </tr>
+          </thead>
+          {!loading && visibles.map(f => <Fila key={f.item.id} f={f} anio={anio} isAdmin={isAdmin} programando={programando} onRegistrar={registrar} onPlan={cambiarPlan} />)}
+        </table>
+        {loading ? <div className="flex justify-center py-16"><Spinner /></div>
+          : visibles.length === 0 && <p className="py-12 text-center text-sm text-brand-gray">{filas.length ? 'Ningún equipo coincide.' : 'No hay equipos en este año.'}</p>}
+      </div>
+      <ul className="flex gap-4 mt-3 text-xs text-brand-slate">
+        <li className="flex items-center gap-1.5"><span className={`${MC} px-1.5 rounded-sm`}>MC</span> Mantenimiento de cómputo programado</li>
+        <li className="flex items-center gap-1.5"><span className={`${EJ} px-1.5 rounded-sm`}>E</span> Ejecutado</li>
+      </ul>
+    </section>
+  );
+};
+
+export default CronogramaView;

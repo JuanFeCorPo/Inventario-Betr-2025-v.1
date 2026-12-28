@@ -6,6 +6,7 @@ import { Modal, Button, Field, FormActions, Spinner } from '../ui';
 import { fieldClass } from '../ui/fieldClasses';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useAdjuntos from '../../hooks/useAdjuntos';
+import { teclasRadio, tabRadio } from '../../hooks/usePopover';
 import { SelectorAdjuntos } from './AdjuntosUI';
 import { CATEGORIAS_TICKET, URGENCIAS, validarTicket } from '../../utils/tickets';
 import { CASILLAS, casillaDe } from '../../utils/puestos';
@@ -66,15 +67,15 @@ const ReportarModal = ({ isOpen, onClose, puestos = [], equipos = {}, onEnviar, 
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
         <fieldset>
           <legend className="text-xs font-semibold text-brand-slate mb-2">¿Con qué es el problema?</legend>
-          <div role="radiogroup" aria-label="Tipo de problema" className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {Object.entries(CATEGORIAS_TICKET).filter(([k]) => k !== 'equipo' || !sinPuesto).map(([k, c]) => {
+          <div role="radiogroup" aria-label="Tipo de problema" onKeyDown={teclasRadio} className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {Object.entries(CATEGORIAS_TICKET).filter(([k]) => k !== 'equipo' || !sinPuesto).map(([k, c], i) => {
               const Icon = ICONOS[k];
               const activo = categoria === k;
               return (
-                <button key={k} type="button" role="radio" aria-checked={activo}
+                <button key={k} type="button" role="radio" aria-checked={activo} tabIndex={tabRadio(activo, !!categoria, i)}
                   onClick={() => { setCategoria(k); setErrores(p => ({ ...p, categoria: '' })); if (k !== 'equipo') setEquipoId(''); }}
                   className={`flex items-center gap-2.5 px-3 py-3 rounded-xl border text-left text-sm font-medium transition ${activo ? 'border-brand-ink bg-brand-ink text-white' : 'vidrio text-brand-ink'}`}>
-                  <Icon size={17} className={activo ? 'text-white' : 'text-brand-slate'} aria-hidden="true" />
+                  <Icon size={17} className={`flex-shrink-0 ${activo ? 'text-white' : 'text-brand-slate'}`} aria-hidden="true" />
                   <span className="leading-tight">{c.label}</span>
                 </button>
               );
@@ -86,13 +87,13 @@ const ReportarModal = ({ isOpen, onClose, puestos = [], equipos = {}, onEnviar, 
         {categoria === 'equipo' && (
           <fieldset className="animate-reveal">
             <legend className="text-xs font-semibold text-brand-slate mb-2">¿Cuál equipo?</legend>
-            <ul ref={listaRef} role="radiogroup" aria-label="Equipo" className="border border-brand-border rounded-xl divide-y divide-brand-border max-h-60 overflow-y-auto">
-              {misEquipos.map(e => {
+            <ul ref={listaRef} role="radiogroup" aria-label="Equipo" onKeyDown={teclasRadio} className="border border-brand-border rounded-xl divide-y divide-brand-border max-h-60 overflow-y-auto">
+              {misEquipos.map((e, i) => {
                 const Icon = iconoCasilla(casillaDe(e), [e]);
                 const activo = equipoId === e.id;
                 return (
                   <li key={e.id}>
-                    <button type="button" role="radio" aria-checked={activo} onClick={() => { setEquipoId(e.id); setErrores(p => ({ ...p, equipoId: '' })); }}
+                    <button type="button" role="radio" aria-checked={activo} tabIndex={tabRadio(activo, !!equipoId, i)} onClick={() => { setEquipoId(e.id); setErrores(p => ({ ...p, equipoId: '' })); }}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 text-left transition ${activo ? 'bg-brand-orange/10' : 'hover:bg-brand-bg'}`}>
                       <Icon size={16} className="text-brand-slate flex-shrink-0" aria-hidden="true" />
                       <span className="min-w-0 flex-1">
@@ -120,10 +121,10 @@ const ReportarModal = ({ isOpen, onClose, puestos = [], equipos = {}, onEnviar, 
             <SelectorAdjuntos adj={adj} disabled={busy} />
             <fieldset>
               <legend className="text-xs font-semibold text-brand-slate mb-1.5">¿Puedes seguir trabajando?</legend>
-              <div role="radiogroup" aria-label="Urgencia" className="grid grid-cols-2 gap-1 p-1 vidrio rounded-xl">
+              <div role="radiogroup" aria-label="Urgencia" onKeyDown={teclasRadio} className="grid grid-cols-2 gap-1 p-1 vidrio rounded-xl">
                 {Object.entries(URGENCIAS).map(([k, u]) => (
-                  <button key={k} type="button" role="radio" aria-checked={urgencia === k} onClick={() => setUrgencia(k)}
-                    className={`h-9 rounded-lg text-sm font-medium transition ${urgencia === k ? (k === 'bloquea' ? 'bg-rose-600 text-white shadow-card' : 'bg-white text-brand-ink shadow-card') : 'text-brand-slate hover:text-brand-ink'}`}>
+                  <button key={k} type="button" role="radio" aria-checked={urgencia === k} tabIndex={tabRadio(urgencia === k)} onClick={() => setUrgencia(k)}
+                    className={`h-11 sm:h-9 rounded-lg text-sm font-medium transition ${urgencia === k ? (k === 'bloquea' ? 'bg-rose-600 text-white shadow-card' : 'bg-white text-brand-ink shadow-card') : 'text-brand-slate hover:text-brand-ink'}`}>
                     {k === 'normal' ? 'Sí, puedo' : u.label}
                   </button>
                 ))}
@@ -134,7 +135,7 @@ const ReportarModal = ({ isOpen, onClose, puestos = [], equipos = {}, onEnviar, 
 
         <FormActions error={error}>
           <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
-          <Button type="submit" disabled={busy || !categoria || adj.procesando} className="flex items-center gap-2">
+          <Button type="submit" disabled={busy || adj.procesando} className="flex items-center gap-2">
             {busy && <Spinner size="sm" tone="dark" />}
             {busy ? 'Enviando…' : 'Enviar a T.I.'}
           </Button>

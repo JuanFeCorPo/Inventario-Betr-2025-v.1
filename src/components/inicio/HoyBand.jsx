@@ -11,7 +11,7 @@ import { Skeleton, Spinner } from '../ui';
 import { useTicketsTI } from '../../hooks/useTickets';
 import usePuestos from '../../hooks/usePuestos';
 import { tituloTicket, ordenarTickets, haceCuanto, estaAbierto } from '../../utils/tickets';
-import { equiposDelPuesto, resumenPuesto, etiquetaCasilla, ubicacionEquipo } from '../../utils/puestos';
+import { equiposDelPuesto, resumenPuesto, textoFaltan, ubicacionEquipo } from '../../utils/puestos';
 import { getMaintenanceInfo } from '../../utils/maintenance';
 import { EstadoTicket } from '../tickets/TicketUI';
 
@@ -78,7 +78,7 @@ const detalleVencidos = (vencidos) => {
   return [enPuesto && `en ${enPuesto} puesto${enPuesto === 1 ? '' : 's'}`, otros && `${otros} sin puesto`].filter(Boolean).join(' · ');
 };
 
-const HoyBand = ({ db, user, items, loading, onNavigate }) => {
+const HoyBand = ({ db, user, items, loading, onNavigate, onAviso }) => {
   const isAdmin = user.role === 'Administrador';
   const { tickets, loading: cargandoTickets, tomar } = useTicketsTI(db, user);
   const { puestos, loading: cargandoPuestos } = usePuestos(db, user);
@@ -98,20 +98,22 @@ const HoyBand = ({ db, user, items, loading, onNavigate }) => {
   const totalVencidos = vencidos.reduce((s, g) => s + g.equipos.length, 0);
 
   const motivo = (r) => (r.conFalla > 0 ? { txt: `${r.conFalla} con falla`, cls: 'text-rose-700 font-semibold' }
-    : r.faltan.length ? { txt: `Falta ${r.faltan.map(k => etiquetaCasilla(k).toLowerCase().replace('cpu / portátil', 'CPU')).join(', ')}`, cls: 'text-amber-800' }
+    : r.faltan.length ? { txt: textoFaltan(r.faltan), cls: 'text-amber-800' }
       : { txt: 'Mant. vencido', cls: 'text-rose-700' });
 
   const handleTomar = async (e, t) => {
     e.stopPropagation();
     setTomando(t.id);
-    try { await tomar(t); } finally { setTomando(null); }
+    try { await tomar(t); onAviso(`Ticket de ${t.creadoPor?.nombre || 'la persona'} en proceso`); }
+    catch (err) { console.error(err); onAviso('No se pudo tomar el ticket. Revisa tu conexión e inténtalo de nuevo.'); }
+    finally { setTomando(null); }
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-8">
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
       <Bloque id="hoy-solicitudes" titulo="Tickets" icon={MessageSquareWarning} total={abiertas.length}
         detalle={cargandoTickets ? 'Cargando…' : abiertas.length === 0 ? 'Nada pendiente' : bloquean ? `${bloquean} no ${bloquean === 1 ? 'puede' : 'pueden'} trabajar · ${sinTomar} sin tomar` : `${sinTomar} sin tomar`}
-        accion={abiertas.length > 3 ? `Ver las ${abiertas.length}` : 'Ir a tickets'} onAccion={() => onNavigate('solicitudes')}>
+        accion={abiertas.length > 3 ? `Ver los ${abiertas.length}` : 'Ir a tickets'} onAccion={() => onNavigate('solicitudes')}>
         {cargandoTickets ? <Cargando /> : abiertas.length === 0 ? <Calma texto="Sin tickets pendientes." /> : (
           <ul className="divide-y divide-brand-border border-t border-brand-border">
             {abiertas.slice(0, 3).map(t => (
@@ -129,7 +131,7 @@ const HoyBand = ({ db, user, items, loading, onNavigate }) => {
                 {isAdmin && t.estado === 'recibido' ? (
                   <button type="button" onClick={(e) => handleTomar(e, t)} disabled={tomando === t.id}
                     aria-label={`Tomar el ticket de ${t.creadoPor?.nombre ?? ''}`}
-                    className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold vidrio-naranja transition flex-shrink-0 disabled:opacity-60">
+                    className="flex items-center gap-1.5 h-11 sm:h-8 px-2.5 rounded-lg text-xs font-semibold vidrio-naranja transition flex-shrink-0 disabled:opacity-60">
                     {tomando === t.id ? <Spinner size="sm" tone="dark" /> : <Hand size={13} aria-hidden="true" />} Tomar
                   </button>
                 ) : <EstadoTicket estado={t.estado} />}

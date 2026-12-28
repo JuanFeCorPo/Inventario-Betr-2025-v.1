@@ -16,8 +16,8 @@ import { pendientesTI } from '../utils/tickets';
 import { equiposDelPuesto, resumenPuesto } from '../utils/puestos';
 
 const useResumenTI = (db, user) => {
-  const { items } = useInventory(db, user);
-  const { puestos } = usePuestos(db, user);
+  const { items, loading: cargandoItems } = useInventory(db, user);
+  const { puestos, archivados } = usePuestos(db, user);
   const { tickets, loading: cargandoTickets } = useTicketsPendientes(db);
   const { dismissedMap, dismissAlert } = useDismissedAlerts(db, user);
 
@@ -34,10 +34,12 @@ const useResumenTI = (db, user) => {
     }] : [];
     const alerts = [...avisoTickets, ...computeAlerts(items).filter(a => !isAlertDismissed(dismissedMap, a.id))];
     return {
+      // Lo que recorre el buscador global (los tickets, solo los abiertos)
+      datos: { items, puestos: [...puestos, ...archivados], tickets }, cargandoItems,
       alerts, dismissAlert, ticketsPendientes: solicitudes, cargandoTickets,
       conteos: { solicitudes: solicitudes.length, puestos: puestosPendientes, mantenimientos: countOverdueMaintenance(items) },
     };
-  }, [items, puestos, tickets, cargandoTickets, dismissedMap, dismissAlert]);
+  }, [items, cargandoItems, puestos, archivados, tickets, cargandoTickets, dismissedMap, dismissAlert]);
 };
 
 export default useResumenTI;

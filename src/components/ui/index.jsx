@@ -6,7 +6,7 @@
 import { useRef, useEffect } from 'react';
 import { X, ChevronDown, Sparkles } from 'lucide-react';
 import { ESTADO_STYLES, STATUS_DOT } from '../../config/constants';
-import { usePresence, useEscape, usePopover, useScrollLock } from '../../hooks/usePopover';
+import { usePresence, useEscape, usePopover, useScrollLock, candidatosDeFoco, recordarOrigen, devolverFoco } from '../../hooks/usePopover';
 import { fieldClass } from './fieldClasses';
 import useWasLoading from '../../hooks/useWasLoading';
 
@@ -26,19 +26,27 @@ export const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
   useEscape(isOpen, onClose);
   useScrollLock(isOpen);
 
+  // Quién lo abrió se anota mientras se pinta: en un efecto ya es tarde, porque un campo con
+  // autoFocus tomó el foco antes y al cerrar no había a dónde volver.
+  const estabaAbierto = useRef(false);
+  const origen = useRef([]);
+  if (isOpen && !estabaAbierto.current) origen.current = candidatosDeFoco(document.activeElement);
+  estabaAbierto.current = isOpen;
+
   // Al abrir: foco dentro del panel (salvo que un campo ya lo tomó con autoFocus).
   // Al cerrar: vuelve a quien lo abrió.
   useEffect(() => {
     if (!isOpen) return undefined;
-    const previous = document.activeElement;
+    const candidatos = origen.current;
+    recordarOrigen(panelRef.current, candidatos);
     if (!panelRef.current?.contains(document.activeElement)) panelRef.current?.focus();
-    return () => { if (previous instanceof HTMLElement) previous.focus(); };
+    return () => devolverFoco(candidatos);
   }, [isOpen]);
 
   // Tab no se escapa del modal hacia la página de fondo
   const trapTab = (e) => {
     if (e.key !== 'Tab') return;
-    const nodes = [...panelRef.current.querySelectorAll(FOCUSABLE)];
+    const nodes = [...panelRef.current.querySelectorAll(FOCUSABLE)].filter(n => n.tabIndex >= 0 && n.offsetParent !== null);
     if (nodes.length === 0) return;
     const first = nodes[0];
     const last = nodes[nodes.length - 1];
@@ -57,10 +65,10 @@ export const Modal = ({ isOpen, onClose, title, children, size = 'md' }) => {
       <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onKeyDown={trapTab}
         className={`modal-panel bg-white rounded-2xl shadow-2xl p-5 sm:p-8 w-full ${sizes[size]} max-h-[85vh] overflow-y-auto relative outline-none`}>
         <button onClick={onClose} aria-label="Cerrar"
-          className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center vidrio text-brand-gray hover:text-brand-ink transition rounded-lg">
+          className="absolute top-2.5 right-2.5 w-11 h-11 sm:top-4 sm:right-4 sm:w-8 sm:h-8 flex items-center justify-center vidrio text-brand-gray hover:text-brand-ink transition rounded-lg">
           <X size={20} />
         </button>
-        <h2 className="text-xl font-bold mb-6 pr-8 text-brand-ink">{title}</h2>
+        <h2 className="text-xl font-bold mb-6 pr-10 text-brand-ink">{title}</h2>
         {children}
       </div>
     </div>
@@ -95,7 +103,7 @@ export const FormError = ({ children, className = '' }) => (
 export const FormActions = ({ children, error }) => (
   <div data-form-actions className="sticky bottom-0 -mx-5 sm:-mx-8 mt-6 px-5 sm:px-8 py-4 bg-white border-t border-brand-border rounded-b-2xl">
     {error && <FormError className="mb-3">{error}</FormError>}
-    <div className="flex justify-end gap-3">{children}</div>
+    <div className="flex flex-wrap justify-end gap-2 sm:gap-3 max-sm:[&>*]:flex-auto max-sm:[&>*]:justify-center">{children}</div>
   </div>
 );
 
@@ -207,7 +215,7 @@ export const Button = ({ variant = 'primary', size = 'md', className = '', child
     warning:   'vidrio-naranja font-semibold',
     ghost:     'vidrio text-brand-slate hover:text-brand-ink',
   };
-  const sizes = { md: 'px-5 py-2.5', sm: 'px-3 py-2 text-xs' };
+  const sizes = { md: 'px-5 py-2.5', sm: 'px-3 py-2 min-h-11 sm:min-h-0 text-xs' };
   return (
     <button className={`${sizes[size]} rounded-xl transition disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none ${variants[variant]} ${className}`} {...props}>
       {children}
@@ -266,7 +274,7 @@ export const ToastHost = ({ toast, onDismiss }) => {
     <div className="fixed bottom-20 sm:bottom-4 inset-x-0 z-[60] flex justify-center px-4 pointer-events-none">
       <div key={t.id} role="status" aria-live="polite"
         className={`pointer-events-auto flex items-center gap-1 bg-brand-ink text-white text-sm pl-4 pr-1.5 py-1.5 rounded-xl shadow-xl max-w-full ${toast ? 'animate-reveal' : 'animate-toast-out'}`}>
-        <span className="py-1.5 pr-2 min-w-0 truncate">{t.message}</span>
+        <span className="py-1.5 pr-2 min-w-0 text-pretty">{t.message}</span>
         {t.action && (
           <button type="button" onClick={() => { t.action.onClick(); onDismiss(); }}
             className="text-brand-yellow font-semibold px-2.5 py-1.5 rounded-lg hover:bg-white/10 transition-colors">

@@ -166,14 +166,14 @@ export function datosHojaEquipo(equipo, historial = []) {
 }
 
 // ── PDF: página HTML con la cuadrícula del formato ("Guardar como PDF") ──
-const esc = (s) => texto(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const esc = (s) => texto(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fechaCorta = (d) => (d ? formatFecha(d) : '');
 // Colores de las plantillas (tema de Google Sheets de las hojas originales)
 const ROJO = '#EA4335', GRIS = '#666666', ENCABEZADO = '#E0E0E0';
 
 const estiloBase = (orientacion) => `
   @page { size: A4 ${orientacion}; margin: 10mm; }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { font-family: Calibri, Carlito, 'Segoe UI', Arial, sans-serif; font-size: 10px; color: #000; margin: 0; }
   table { border-collapse: collapse; width: 100%; table-layout: fixed; }
   td, th { border: 1px solid #000; padding: 2px 4px; vertical-align: middle; text-align: center; word-wrap: break-word; }

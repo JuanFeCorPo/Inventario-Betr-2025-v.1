@@ -4,6 +4,7 @@
 // ─────────────────────────────────────────────
 
 import { CATEGORIAS_CON_MANTENIMIENTO, FRECUENCIA_MANTENIMIENTO_MESES_DEFAULT } from '../config/constants';
+import { diaDeTimestamp } from './format';
 
 const MS_POR_DIA = 86_400_000;
 
@@ -32,7 +33,7 @@ const inicioDelDia = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
 const diasEntre = (desde, hasta) => Math.round((inicioDelDia(hasta) - inicioDelDia(desde)) / MS_POR_DIA);
 
 function toDate(value) {
-  return value?.toDate ? value.toDate() : null;
+  return diaDeTimestamp(value);
 }
 
 // Devuelve null si el equipo no aplica o no tiene fecha base para calcular.

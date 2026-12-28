@@ -14,10 +14,11 @@ import useToast from '../hooks/useToast';
 import { useTicketsTI, leerAdjunto } from '../hooks/useTickets';
 import { tituloTicket, ordenarTickets, haceCuanto, estaAbierto, pendientesTI, URGENCIAS, CATEGORIAS_TICKET } from '../utils/tickets';
 import { formatFechaHora } from '../utils/format';
+import { coincide, camposTicket } from '../utils/buscar';
+import { teclasRadio, tabRadio } from '../hooks/usePopover';
 import { EstadoTicket, Conversacion, CampoMensaje, PuntoNuevo } from '../components/tickets/TicketUI';
 
-const plano = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const FILTROS = [['abiertas', 'Abiertas'], ['resueltas', 'Resueltas'], ['todas', 'Todas']];
+const FILTROS = [['abiertos', 'Abiertos'], ['resueltos', 'Resueltos'], ['todos', 'Todos']];
 const ESTADOS_FINALES = ['En Uso', 'Disponible', 'Fuera de Servicio'];
 
 const Fila = ({ t, activa, onClick }) => (
@@ -74,14 +75,14 @@ const Acciones = ({ t, acciones, onAviso }) => {
     if (solucion.trim().length < 3) { setErrorSol('Escribe qué se hizo para solucionarlo.'); return; }
     run(async () => {
       await acciones.resolver(t, { solucion, registrarEnHoja: registrar, estadoEquipo: estadoFinal });
-      onAviso(registrar && t.puestoId ? `Resuelta y registrada en la hoja de vida de ${t.puestoNombre}` : 'Ticket resuelto');
+      onAviso(registrar && t.puestoId ? `Ticket resuelto y registrado en la hoja de vida de ${t.puestoNombre}` : 'Ticket resuelto');
     }, 'No se pudo resolver. Revisa tu conexión e inténtalo de nuevo.');
   };
 
   return (
-    <div className="space-y-3">
+    <div className={resolviendo ? 'space-y-3' : 'flex items-center gap-x-3 gap-y-2 flex-wrap'}>
       {t.estado === 'recibido' && !resolviendo && (
-        <div className="flex items-center gap-3 flex-wrap">
+        <div className="contents">
           <Button size="sm" disabled={busy} className="flex items-center gap-1.5"
             onClick={() => run(async () => { await acciones.tomar(t, { mantenimiento }); onAviso('Ticket en proceso'); }, 'No se pudo tomar el ticket.')}>
             {busy ? <Spinner size="sm" tone="dark" /> : <Hand size={14} />} Tomar ticket
@@ -121,12 +122,12 @@ const Acciones = ({ t, acciones, onAviso }) => {
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => setResolviendo(false)} disabled={busy}>Cancelar</Button>
             <Button type="submit" size="sm" disabled={busy} className="flex items-center gap-1.5">
-              {busy ? <Spinner size="sm" tone="dark" /> : <CheckCircle2 size={14} />} Marcar como resuelta
+              {busy ? <Spinner size="sm" tone="dark" /> : <CheckCircle2 size={14} />} Marcar como resuelto
             </Button>
           </div>
         </form>
       )}
-      {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
+      {error && <p role="alert" className="w-full text-xs text-rose-700">{error}</p>}
     </div>
   );
 };
@@ -142,7 +143,7 @@ const Detalle = ({ t, isAdmin, acciones, onCerrar, onAviso, onVerPuesto, cargarA
         </div>
         <h2 className="text-lg font-bold text-brand-ink leading-tight break-words">{tituloTicket(t)}</h2>
       </div>
-      <button type="button" onClick={onCerrar} aria-label="Cerrar detalle" className="lg:hidden w-9 h-9 flex items-center justify-center rounded-lg vidrio text-brand-gray hover:text-brand-ink">
+      <button type="button" onClick={onCerrar} aria-label="Cerrar detalle" className="lg:hidden w-11 h-11 flex items-center justify-center rounded-lg vidrio text-brand-gray hover:text-brand-ink">
         <X size={16} />
       </button>
     </header>
@@ -152,20 +153,20 @@ const Detalle = ({ t, isAdmin, acciones, onCerrar, onAviso, onVerPuesto, cargarA
         {t.puestoNombre}
         {t.puestoId && onVerPuesto && (
           <button type="button" onClick={() => onVerPuesto(t.puestoId)}
-            className="block text-xs font-medium text-brand-ember underline underline-offset-2 decoration-brand-ember/40 hover:decoration-brand-ember mt-0.5">
+            className="block py-2 sm:py-1 text-xs font-medium text-brand-ember underline underline-offset-2 decoration-brand-ember/40 hover:decoration-brand-ember">
             Ver hoja de vida
           </button>
         )}
       </Dato>
       <Dato label="Tipo">{CATEGORIAS_TICKET[t.categoria]?.corto}{t.equipoCodigo ? <span className="block text-xs font-mono text-brand-gray">{t.equipoCodigo}</span> : null}</Dato>
-      <Dato label="Recibida">{formatFechaHora(t.creadoAt?.toDate?.())}</Dato>
+      <Dato label="Recibido">{formatFechaHora(t.creadoAt?.toDate?.())}</Dato>
       <Dato label="Urgencia">{URGENCIAS[t.urgencia]?.label}</Dato>
-      <Dato label={t.estado === 'resuelto' ? 'Resuelta por' : 'La atiende'}>{t.estado === 'resuelto' ? t.resueltoPor : t.tomadoPor}</Dato>
+      <Dato label={t.estado === 'resuelto' ? 'Resuelto por' : 'Lo atiende'}>{t.estado === 'resuelto' ? t.resueltoPor : t.tomadoPor}</Dato>
     </dl>
+    {isAdmin && <div className="px-5 py-3 border-b border-brand-border bg-brand-bg/40"><Acciones t={t} acciones={acciones} onAviso={onAviso} /></div>}
     <div className="px-5 py-4 space-y-4">
       <Conversacion ticket={t} yo="ti" cargarAdjunto={cargarAdjunto} />
       {isAdmin && estaAbierto(t) && <CampoMensaje onEnviar={(texto, archivos) => acciones.responder(t, texto, archivos)} placeholder={`Responder a ${t.creadoPor?.nombre?.split(' ')[0] || 'la persona'}…`} />}
-      {isAdmin && <div className="pt-1 border-t border-brand-border"><div className="pt-3"><Acciones t={t} acciones={acciones} onAviso={onAviso} /></div></div>}
     </div>
   </article>
 );
@@ -173,19 +174,18 @@ const Detalle = ({ t, isAdmin, acciones, onCerrar, onAviso, onVerPuesto, cargarA
 const SolicitudesScreen = ({ db, user, onBack, onNavigate, ticketInicial = null }) => {
   const isAdmin = user.role === 'Administrador';
   const { tickets, loading, ...acciones } = useTicketsTI(db, user);
-  const [filtro, setFiltro] = useState('abiertas');
+  const [filtro, setFiltro] = useState('abiertos');
   const [term, setTerm] = useState('');
   // Desde Inicio se llega con la solicitud ya abierta
   const [selId, setSelId] = useState(ticketInicial);
   const { toast, show: showToast, dismiss: dismissToast } = useToast();
 
-  const abiertas = tickets.filter(estaAbierto).length;
+  const abiertos = tickets.filter(estaAbierto).length;
   const nuevas = pendientesTI(tickets).length;
   const lista = useMemo(() => {
-    const q = plano(term).trim();
     return ordenarTickets(tickets.filter(t =>
-      (filtro === 'todas' || (filtro === 'abiertas' ? estaAbierto(t) : !estaAbierto(t)))
-      && (!q || [t.codigo, t.descripcion, t.creadoPor?.nombre, t.creadoPor?.email, t.puestoNombre, t.equipoNombre, t.equipoCodigo].some(v => plano(v).includes(q)))));
+      (filtro === 'todos' || (filtro === 'abiertos' ? estaAbierto(t) : !estaAbierto(t)))
+      && coincide(term, camposTicket(t))));
   }, [tickets, filtro, term]);
 
   const sel = tickets.find(t => t.id === selId);
@@ -210,7 +210,7 @@ const SolicitudesScreen = ({ db, user, onBack, onNavigate, ticketInicial = null 
           <div className="min-w-0">
             <h1 className="text-xl font-bold text-brand-ink">Tickets</h1>
             <p className="text-xs text-brand-gray mt-0.5">
-              {loading ? 'Cargando…' : `${abiertas} abierta${abiertas === 1 ? '' : 's'}${nuevas ? ` · ${nuevas} piden atención` : ''} · lo que reportan los colaboradores`}
+              {loading ? 'Cargando…' : `${abiertos} abierto${abiertos === 1 ? '' : 's'}${nuevas ? ` · ${nuevas} ${nuevas === 1 ? 'pide' : 'piden'} atención` : ''} · lo que reportan los colaboradores`}
             </p>
           </div>
         </header>
@@ -223,11 +223,11 @@ const SolicitudesScreen = ({ db, user, onBack, onNavigate, ticketInicial = null 
                 <input value={term} onChange={e => setTerm(e.target.value)} placeholder="Buscar persona, puesto, equipo o código"
                   aria-label="Buscar tickets" className={`${fieldClass} pl-9`} />
               </div>
-              <div role="radiogroup" aria-label="Mostrar" className="grid grid-cols-3 gap-1 p-1 vidrio rounded-xl">
+              <div role="radiogroup" aria-label="Mostrar" onKeyDown={teclasRadio} className="grid grid-cols-3 gap-1 p-1 vidrio rounded-xl">
                 {FILTROS.map(([k, label]) => (
-                  <button key={k} type="button" role="radio" aria-checked={filtro === k} onClick={() => setFiltro(k)}
-                    className={`h-8 rounded-lg text-sm font-medium transition ${filtro === k ? 'bg-white text-brand-ink shadow-card' : 'text-brand-slate hover:text-brand-ink'}`}>
-                    {label}{k === 'abiertas' && abiertas ? ` · ${abiertas}` : ''}
+                  <button key={k} type="button" role="radio" aria-checked={filtro === k} tabIndex={tabRadio(filtro === k)} onClick={() => setFiltro(k)}
+                    className={`h-11 sm:h-8 rounded-lg text-sm font-medium transition ${filtro === k ? 'bg-white text-brand-ink shadow-card' : 'text-brand-slate hover:text-brand-ink'}`}>
+                    {label}{k === 'abiertos' && abiertos ? ` · ${abiertos}` : ''}
                   </button>
                 ))}
               </div>
@@ -237,7 +237,7 @@ const SolicitudesScreen = ({ db, user, onBack, onNavigate, ticketInicial = null 
             ) : lista.length === 0 ? (
               <div className="flex flex-col items-center gap-2 py-12 px-4 text-center">
                 <Inbox size={26} className="text-brand-gray/50" aria-hidden="true" />
-                <p className="text-sm text-brand-gray">{filtro === 'abiertas' && !term ? 'No hay tickets abiertos.' : 'Ningún ticket coincide.'}</p>
+                <p className="text-sm text-brand-gray">{filtro === 'abiertos' && !term ? 'No hay tickets abiertos.' : 'Ningún ticket coincide.'}</p>
               </div>
             ) : (
               <ul className="divide-y divide-brand-border max-h-[calc(100vh-220px)] overflow-y-auto">

@@ -14,7 +14,7 @@ import { CAMPOS_ESPECIFICACIONES } from '../../config/constants';
 import { formatFecha } from '../../utils/format';
 import { getMaintenanceInfo, proximoTrasRegistrar } from '../../utils/maintenance';
 import {
-  CASILLAS, TIPOS_EVENTO, equipoPrincipal, etiquetaEquipo, equiposPorCasilla, grupoDe, SIN_GRUPO, serialLimpio,
+  CASILLAS, TIPOS_EVENTO, casillaEnFrase, equipoPrincipal, etiquetaEquipo, equiposPorCasilla, grupoDe, SIN_GRUPO, serialLimpio,
 } from '../../utils/puestos';
 import { retiradosDelPuesto, datosHojaPuesto } from '../../utils/hojaDeVida';
 import { usePuestoHistorial } from '../../hooks/usePuestos';
@@ -59,7 +59,7 @@ const AccionesEquipo = ({ equipo, onTrasladar, onReemplazar, onRetirar }) => {
     <div ref={ref} className="relative flex-shrink-0">
       <button type="button" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}
         aria-label={`Acciones de ${equipo.nombre}`} title="Trasladar, reemplazar o retirar"
-        className="w-8 h-8 flex items-center justify-center rounded-lg vidrio text-brand-slate hover:text-brand-ink transition">
+        className="w-11 h-11 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg vidrio text-brand-slate hover:text-brand-ink transition">
         <MoreHorizontal size={16} />
       </button>
       {shown && (
@@ -81,7 +81,7 @@ const Casilla = ({ casilla, equipos, sinCodigo, retirados, isAdmin, onAgregar, o
   const titulo = casilla.key !== 'principal' ? casilla.label
     : equipos.length === 0 ? 'CPU / Portátil'
       : [...new Set(equipos.map(e => (e.categoria === 'Laptops' ? 'Portátil' : 'CPU')))].join(' / ');
-  const etiqueta = casilla.label.toLowerCase();
+  const etiqueta = casillaEnFrase(casilla.key);
   return (
     <div className={`rounded-xl border p-3 flex flex-col min-w-0 ${vacia ? 'border-dashed border-brand-border bg-brand-bg/40' : 'border-brand-border bg-white'}`}>
       <div className="flex items-center gap-2 mb-1.5">
@@ -89,7 +89,7 @@ const Casilla = ({ casilla, equipos, sinCodigo, retirados, isAdmin, onAgregar, o
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-brand-slate flex-1 min-w-0 truncate">{titulo}</h3>
         {isAdmin && !vacia && (
           <button type="button" onClick={onAgregar} aria-label={`Agregar otro ${etiqueta}`} title={`Agregar otro ${etiqueta}`}
-            className="w-7 h-7 -my-1 -mr-1 flex items-center justify-center rounded-lg vidrio text-brand-gray hover:text-brand-ink transition">
+            className="w-11 h-11 -my-2.5 -mr-2 sm:w-7 sm:h-7 sm:-my-1 sm:-mr-1 flex items-center justify-center rounded-lg vidrio text-brand-gray hover:text-brand-ink transition">
             <Plus size={14} />
           </button>
         )}
@@ -99,7 +99,7 @@ const Casilla = ({ casilla, equipos, sinCodigo, retirados, isAdmin, onAgregar, o
         isAdmin ? (
           <button type="button" onClick={onAgregar}
             className="mt-1 flex-1 min-h-[52px] flex items-center justify-center gap-1.5 rounded-lg text-sm font-medium text-brand-ember hover:bg-brand-orange/10 transition">
-            <Plus size={14} /> Agregar {etiqueta === 'cpu / portátil' ? 'CPU o portátil' : etiqueta}
+            <Plus size={14} /> Agregar {etiqueta}
           </button>
         ) : <p className="text-sm text-brand-gray py-2">Vacío</p>
       ) : (

@@ -46,6 +46,34 @@ export const useScrollLock = (active) => {
 };
 
 // Menú desplegable: abrir/cerrar, clic fuera, Escape y salida animada.
+// Grupos de opciones (role="radiogroup"): las flechas eligen la siguiente, como en un radio nativo.
+// Va en el onKeyDown del grupo; cada opción lleva tabIndex={tabRadio(elegida, hayElegida, i)}.
+export const teclasRadio = (e) => {
+  const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!d) return;
+  const opciones = [...e.currentTarget.querySelectorAll('[role="radio"]')];
+  const i = opciones.indexOf(document.activeElement);
+  if (i < 0) return;
+  e.preventDefault();
+  const otra = opciones[(i + d + opciones.length) % opciones.length];
+  otra.focus();
+  otra.click();
+};
+export const tabRadio = (elegida, hayElegida = true, i = 0) => (elegida || (!hayElegida && i === 0) ? 0 : -1);
+
+// ── A dónde vuelve el foco al cerrar un modal ──
+// Normalmente, a quien lo abrió. Si fue una opción de un menú, al botón del menú; si fue un
+// botón de otro modal que ya se cerró, a quien abrió aquel.
+const origenes = new WeakMap(); // panel del modal → candidatos
+export const candidatosDeFoco = (el) => {
+  if (!(el instanceof HTMLElement) || el === document.body) return [];
+  const menu = el.closest('[data-popover]')?.querySelector('button');
+  return [menu ?? el, ...(origenes.get(el.closest('.modal-panel')) ?? [])];
+};
+export const recordarOrigen = (panel, candidatos) => { if (panel) origenes.set(panel, candidatos); };
+export const devolverFoco = (candidatos) =>
+  candidatos.find(c => c.isConnected && !c.disabled && !c.closest('[data-state="closed"]'))?.focus();
+
 export const usePopover = () => {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -55,7 +83,11 @@ export const usePopover = () => {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, [open]);
-  useEscape(open, () => setOpen(false));
+  useEffect(() => { if (ref.current) ref.current.dataset.popover = ''; });
+  useEscape(open, () => {
+    if (ref.current?.contains(document.activeElement)) ref.current.querySelector('button')?.focus();
+    setOpen(false);
+  });
   const shown = usePresence(open, 120);
   return { open, setOpen, ref, shown };
 };

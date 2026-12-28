@@ -1,5 +1,6 @@
 // ─────────────────────────────────────────────
-//  Mantenimientos preventivos (CPU y portátiles), en 4 columnas por urgencia.
+//  Mantenimientos preventivos (CPU y portátiles), con dos vistas: el cronograma
+//  del año (formato F-MAN-01, ver CronogramaView) y 4 columnas por urgencia.
 //  Cada equipo se nombra por su puesto ("Optimización #1") con su Nº debajo,
 //  agrupado por equipo de trabajo: "CPU" a secas no dice cuál es.
 //  Registrar usa lo mismo que la hoja de vida: si el equipo está en un puesto,
@@ -7,21 +8,25 @@
 // ─────────────────────────────────────────────
 
 import { useState, useMemo } from 'react';
-import { ArrowLeft, CheckCircle2, Loader2, Laptop, Cpu } from 'lucide-react';
-import { EmptyState, ToastHost } from '../components/ui';
+import { ArrowLeft, CheckCircle2, Loader2, Laptop, Cpu, ListChecks, X } from 'lucide-react';
+import { Button, EmptyState, ToastHost } from '../components/ui';
 import { formatFecha } from '../utils/format';
 import useInventory from '../hooks/useInventory';
 import usePuestos from '../hooks/usePuestos';
 import useToast from '../hooks/useToast';
 import { groupMaintenanceByUrgency, GRUPOS_URGENCIA, proximoTrasRegistrar } from '../utils/maintenance';
 import { ubicacionEquipo } from '../utils/puestos';
+import { teclasRadio, tabRadio } from '../hooks/usePopover';
 import { MantenimientoModal } from '../components/puestos/PuestoModals';
+import CronogramaView from '../components/mantenimiento/CronogramaView';
+
+const VISTAS = [['cronograma', 'Cronograma'], ['urgencia', 'Por urgencia']];
 
 const URGENCIA_STYLES = {
-  'vencido':     { dot: 'bg-rose-500',    text: 'text-rose-600' },
-  'esta-semana': { dot: 'bg-amber-500',   text: 'text-amber-600' },
-  'este-mes':    { dot: 'bg-violet-500',  text: 'text-violet-600' },
-  'proximo':     { dot: 'bg-emerald-500', text: 'text-emerald-600' },
+  'vencido':     { dot: 'bg-rose-500',    text: 'text-rose-700' },
+  'esta-semana': { dot: 'bg-amber-500',   text: 'text-amber-800' },
+  'este-mes':    { dot: 'bg-violet-500',  text: 'text-violet-700' },
+  'proximo':     { dot: 'bg-emerald-500', text: 'text-emerald-700' },
 };
 
 // Texto corto para la línea: "Hace 4 d", "Hoy", "12 d" (el lector de pantalla oye el largo)
@@ -48,9 +53,11 @@ const porGrupo = (rows) => {
   return [...m];
 };
 
-const UrgencyColumn = ({ group, isAdmin, onRegister }) => {
+// `elegidos` (Set de ids) = se están eligiendo varios; null = tocar una fila la registra.
+const UrgencyColumn = ({ group, isAdmin, onRegister, elegidos, onElegir }) => {
   const style = URGENCIA_STYLES[group.key];
   const { rows } = group;
+  const todos = !!elegidos && rows.length > 0 && rows.every(r => elegidos.has(r.item.id));
   const resumen = !rows[0] ? null
     : group.key === 'vencido' ? `el más antiguo, ${diasLargo(rows[0].info.diasRestantes).replace('vencido ', '')}`
       : `próximo ${formatFecha(rows[0].info.proximaFecha)}`;
@@ -59,10 +66,16 @@ const UrgencyColumn = ({ group, isAdmin, onRegister }) => {
       <header className="px-4 pt-3 pb-2.5 border-b border-brand-border">
         <div className="flex items-center gap-2">
           <span className={`w-2 h-2 rounded-full ${style.dot}`} aria-hidden="true" />
-          <h2 className="text-xs font-semibold text-brand-slate uppercase tracking-wider">{group.label}</h2>
+          <h2 className="text-xs font-semibold text-brand-slate uppercase tracking-wider flex-1">{group.label}</h2>
+          {elegidos && rows.length > 0 && (
+            <button type="button" onClick={() => onElegir(rows, !todos)} aria-label={`${todos ? 'Quitar' : 'Elegir'} todos: ${group.label}`}
+              className="px-2 py-2 -my-2 -mr-2 text-xs font-semibold text-brand-ember hover:underline underline-offset-2">
+              {todos ? 'Quitar todos' : 'Elegir todos'}
+            </button>
+          )}
         </div>
         <div className="flex items-baseline justify-between gap-2 mt-1">
-          <p className={`text-3xl font-bold tabular-nums leading-none ${rows.length ? style.text : 'text-brand-gray/40'}`}>{rows.length}</p>
+          <p className={`text-3xl font-bold tabular-nums leading-none ${rows.length ? style.text : 'text-brand-gray'}`}>{rows.length}</p>
           {resumen && <p className="text-xs text-brand-gray text-right">{resumen}</p>}
         </div>
       </header>
@@ -76,6 +89,7 @@ const UrgencyColumn = ({ group, isAdmin, onRegister }) => {
               const Icon = item.categoria === 'CPU' ? Cpu : Laptop;
               const content = (
                 <>
+                  {elegidos && <input type="checkbox" tabIndex={-1} aria-hidden="true" readOnly checked={elegidos.has(item.id)} className="w-4 h-4 pointer-events-none flex-shrink-0 accent-[#1C2B35]" />}
                   <Icon size={14} className="text-brand-gray flex-shrink-0" aria-hidden="true" />
                   <span className="min-w-0 flex-1">
                     <span className="block text-[13px] font-medium text-brand-ink truncate">{ubic.titulo}</span>
@@ -90,7 +104,9 @@ const UrgencyColumn = ({ group, isAdmin, onRegister }) => {
               return (
                 <li key={item.id}>
                   {isAdmin ? (
-                    <button type="button" onClick={() => onRegister({ item, info, ubic })} title={`${formatFecha(info.proximaFecha)} · Toca para registrar el mantenimiento`}
+                    <button type="button" title={`${formatFecha(info.proximaFecha)}${elegidos ? '' : ' · Toca para registrar el mantenimiento'}`}
+                      {...(elegidos ? { role: 'checkbox', 'aria-checked': elegidos.has(item.id) } : {})}
+                      onClick={() => (elegidos ? onElegir([{ item }], !elegidos.has(item.id)) : onRegister({ item, info, ubic }))}
                       className="w-full min-h-[44px] flex items-center gap-2.5 px-4 py-1.5 text-left hover:bg-brand-bg/70 transition-colors">
                       {content}
                     </button>
@@ -107,11 +123,16 @@ const UrgencyColumn = ({ group, isAdmin, onRegister }) => {
   );
 };
 
+const datosModal = (r) => ({ equipo: r?.item, ubicacion: r?.ubic.titulo, proximaFecha: r?.info?.proximaFecha, conPuesto: !!r?.ubic.puesto, fechaInicial: r?.fechaInicial ?? null });
+
 const MaintenanceScreen = ({ db, user, onBack }) => {
   const isAdmin = user.role === 'Administrador';
   const { items, loading, registrarEvento: registrarEnEquipo } = useInventory(db, user);
-  const { puestos, loading: cargandoPuestos, registrarEvento: registrarEnPuesto } = usePuestos(db, user);
-  const [target, setTarget] = useState(null); // { item, info, ubic }
+  const { puestos, archivados, loading: cargandoPuestos, registrarEvento: registrarEnPuesto, registrarPreventivos } = usePuestos(db, user);
+  const [vista, setVista] = useState('cronograma');
+  const [target, setTarget] = useState(null); // { item, info?, ubic, fechaInicial? }
+  const [elegidos, setElegidos] = useState(null); // Set de ids mientras se eligen varios
+  const [registrarVarios, setRegistrarVarios] = useState(false);
   const { toast, show: showToast, dismiss: dismissToast } = useToast();
 
   const groups = useMemo(() => {
@@ -123,32 +144,62 @@ const MaintenanceScreen = ({ db, user, onBack }) => {
   }, [items, puestos]);
   const totalRelevantes = useMemo(() => groups.reduce((n, g) => n + g.rows.length, 0), [groups]);
 
+  // Solo cuentan los que siguen en la lista (otra persona pudo registrarlos o darlos de baja mientras tanto)
+  const filasElegidas = useMemo(() => (elegidos ? groups.flatMap(g => g.rows).filter(r => elegidos.has(r.item.id)) : []), [groups, elegidos]);
+  const elegir = (rows, si) => setElegidos(prev => {
+    const s = new Set(prev);
+    rows.forEach(({ item }) => (si ? s.add(item.id) : s.delete(item.id)));
+    return s;
+  });
+  const cerrarModal = () => { setTarget(null); setRegistrarVarios(false); };
+
   // Si falla, el error se propaga al modal (que lo muestra y deja reintentar).
   const handleConfirm = async (ev) => {
+    if (registrarVarios) {
+      const n = filasElegidas.length;
+      await registrarPreventivos(filasElegidas.map(({ item, ubic }) => ({ item, puesto: ubic.puesto })), ev);
+      setRegistrarVarios(false);
+      setElegidos(null);
+      showToast(n === 1 ? 'Mantenimiento registrado' : `${n} mantenimientos registrados`);
+      return;
+    }
     const { item, ubic } = target;
     if (ubic.puesto) await registrarEnPuesto(ubic.puesto, ev, item);
     else await registrarEnEquipo(item, ev);
     setTarget(null);
-    showToast(`Mantenimiento de ${ubic.titulo} registrado · próximo ${formatFecha(proximoTrasRegistrar(item, ev.fecha))}`);
+    showToast(target.info ? `Mantenimiento de ${ubic.titulo} registrado · próximo ${formatFecha(proximoTrasRegistrar(item, ev.fecha))}` : `Mantenimiento de ${ubic.titulo} registrado`);
   };
 
   return (
-    <div className="min-h-screen bg-brand-bg font-sans">
+    <main className="min-h-screen bg-brand-bg font-sans">
       <div className="fixed inset-0 bg-glow pointer-events-none" />
 
       <div className="relative z-10 max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
 
-        <header className="flex items-center gap-4 mb-8">
+        <header className="flex items-center gap-4 mb-5 flex-wrap">
           {onBack && <button onClick={onBack} aria-label="Volver al inventario" title="Volver al inventario"
             className="p-2.5 vidrio rounded-xl transition text-brand-slate hover:text-brand-ink">
             <ArrowLeft size={18} />
           </button>}
-          <div>
+          <div className="min-w-0 flex-1 basis-64">
             <h1 className="text-xl font-bold text-brand-ink">Mantenimientos preventivos</h1>
             <p className="text-xs text-brand-gray mt-0.5">
-              CPU y portátiles por urgencia, agrupados por equipo de trabajo{isAdmin ? '. Toca uno para registrarlo.' : ''}
+              {vista === 'cronograma' ? 'Cronograma del año. Lo que registras en un puesto aparece aquí solo' : 'CPU y portátiles por urgencia, agrupados por equipo de trabajo'}{!isAdmin || vista === 'cronograma' ? '.' : elegidos ? '. Elige los que hiciste el mismo día.' : '. Toca uno para registrarlo.'}
             </p>
           </div>
+          <div role="radiogroup" aria-label="Vista" onKeyDown={teclasRadio} className="flex gap-1 p-1 vidrio rounded-xl w-full sm:w-fit">
+            {VISTAS.map(([k, label]) => (
+              <button key={k} type="button" role="radio" aria-checked={vista === k} tabIndex={tabRadio(vista === k)} onClick={() => { setVista(k); setElegidos(null); }}
+                className={`h-11 sm:h-8 px-3 flex-1 sm:flex-none rounded-lg text-sm font-medium transition whitespace-nowrap ${vista === k ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {vista === 'urgencia' && isAdmin && !loading && totalRelevantes > 1 && (
+            <Button variant="secondary" size="sm" onClick={() => setElegidos(elegidos ? null : new Set())} className="flex items-center gap-1.5">
+              {elegidos ? <X size={14} aria-hidden="true" /> : <ListChecks size={14} aria-hidden="true" />} {elegidos ? 'Cancelar selección' : 'Elegir varios'}
+            </Button>
+          )}
         </header>
 
         {loading || cargandoPuestos ? (
@@ -156,6 +207,8 @@ const MaintenanceScreen = ({ db, user, onBack }) => {
             <Loader2 size={24} className="animate-spin text-brand-ember" />
             <span className="text-sm">Cargando equipos…</span>
           </div>
+        ) : vista === 'cronograma' ? (
+          <CronogramaView db={db} isAdmin={isAdmin} items={items} puestos={puestos} archivados={archivados} onRegister={setTarget} showToast={showToast} />
         ) : totalRelevantes === 0 ? (
           <div className="bg-white border border-brand-border rounded-2xl">
             <EmptyState icon={<CheckCircle2 size={32} className="text-emerald-400" />} title="No hay mantenimientos pendientes por ahora." />
@@ -163,16 +216,26 @@ const MaintenanceScreen = ({ db, user, onBack }) => {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
             {groups.map(group => (
-              <UrgencyColumn key={group.key} group={group} isAdmin={isAdmin} onRegister={setTarget} />
+              <UrgencyColumn key={group.key} group={group} isAdmin={isAdmin} onRegister={setTarget} elegidos={elegidos} onElegir={elegir} />
             ))}
           </div>
         )}
       </div>
 
-      <MantenimientoModal isOpen={!!target} onClose={() => setTarget(null)} onConfirm={handleConfirm}
-        equipo={target?.item} ubicacion={target?.ubic.titulo} proximaFecha={target?.info.proximaFecha} conPuesto={!!target?.ubic.puesto} />
+      {/* Barra de la selección: siempre a la vista (en celular, sobre las pestañas) */}
+      {elegidos && (
+        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] sm:bottom-4 z-20 flex justify-center px-4 pb-2 animate-reveal">
+          <div className="flex items-center gap-4 bg-brand-ink text-white rounded-2xl shadow-xl pl-5 pr-2 py-2">
+            <p role="status" className="text-sm tabular-nums whitespace-nowrap">{filasElegidas.length} elegido{filasElegidas.length === 1 ? '' : 's'}</p>
+            <Button size="sm" disabled={filasElegidas.length === 0} onClick={() => setRegistrarVarios(true)}>Registrar mantenimiento</Button>
+          </div>
+        </div>
+      )}
+
+      <MantenimientoModal isOpen={!!target || registrarVarios} onClose={cerrarModal} onConfirm={handleConfirm} varios={registrarVarios ? filasElegidas : null}
+        {...datosModal(target ?? (registrarVarios ? filasElegidas[0] : null))} />
       <ToastHost toast={toast} onDismiss={dismissToast} />
-    </div>
+    </main>
   );
 };
 

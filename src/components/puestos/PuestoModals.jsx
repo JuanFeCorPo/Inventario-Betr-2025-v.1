@@ -4,9 +4,10 @@ import { Modal, Button, Field, FormActions, Spinner, StatusDot } from '../ui';
 import { fieldClass } from '../ui/fieldClasses';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { hoyLocal, formatFecha } from '../../utils/format';
+import { coincide, camposPuesto } from '../../utils/buscar';
 import { CATEGORY_ICONS } from '../../config/categoryIcons';
 import {
-  AREAS, TIPOS_EVENTO, correoValido, etiquetaEquipo, etiquetaCasilla, casillaDe,
+  AREAS, TIPOS_EVENTO, correoValido, etiquetaEquipo, etiquetaCasilla, casillaEnFrase, casillaDe,
   candidatosParaCasilla, gruposDelArea, grupoDe, agruparPuestos, equiposDelPuesto, SIN_GRUPO,
 } from '../../utils/puestos';
 
@@ -218,7 +219,7 @@ export const CasillaPickerModal = ({ isOpen, onClose, items, puestos, puesto, ca
   // ¿La casilla del puesto de origen queda vacía?
   const dejaVacio = origen && equiposDelPuesto(items, origen.id).filter(x => casillaDe(x) === casillaDe(elegido)).length === 1;
   const lista = pestana === 'disponibles' ? disponibles : enUso;
-  const nombreCasilla = etiquetaCasilla(cas).toLowerCase();
+  const nombreCasilla = casillaEnFrase(cas);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -254,7 +255,7 @@ export const CasillaPickerModal = ({ isOpen, onClose, items, puestos, puesto, ca
               {lista.length === 0 && (
                 <li className="text-sm text-brand-gray text-center py-6 px-4">
                   {pestana === 'disponibles'
-                    ? <>No hay {nombreCasilla === 'cpu / portátil' ? 'CPU ni portátiles' : `${nombreCasilla}s`} disponibles{term ? ' con ese dato' : ''}. Mira en “En uso”.</>
+                    ? <>No hay equipos disponibles para esta casilla{term ? ' con ese dato' : ''}. Mira en “En uso”.</>
                     : 'Ningún equipo en uso coincide.'}
                 </li>
               )}
@@ -317,11 +318,8 @@ export const CasillaPickerModal = ({ isOpen, onClose, items, puestos, puesto, ca
 // Trasladar y Pasar a otro puesto.
 const ListaPuestosDestino = ({ puestos, excluirId, onElegir }) => {
   const [term, setTerm] = useState('');
-  const plano = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const grupos = useMemo(() => {
-    const q = plano(term).trim();
-    const candidatos = puestos.filter(p => p.id !== excluirId)
-      .filter(p => !q || plano(p.nombre).includes(q) || (p.personas ?? []).some(x => plano(x.nombre).includes(q)) || plano(grupoDe(p).nombre).includes(q));
+    const candidatos = puestos.filter(p => p.id !== excluirId && coincide(term, camposPuesto(p)));
     return agruparPuestos(candidatos).flatMap(a => a.grupos.map(g => ({ ...g, area: a.area })));
   }, [puestos, excluirId, term]);
   return (
@@ -358,6 +356,7 @@ const ListaPuestosDestino = ({ puestos, excluirId, onElegir }) => {
   );
 };
 
+// Sin `origen` (equipo que no está en ningún puesto) sirve para asignarlo a uno.
 export const TrasladarModal = ({ isOpen, onClose, equipo, origen, puestos, items, onConfirm }) => {
   const [destino, setDestino] = useState(null);
   const [motivo, setMotivo] = useState('');
@@ -376,19 +375,19 @@ export const TrasladarModal = ({ isOpen, onClose, equipo, origen, puestos, items
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!destino) return;
-    run(() => onConfirm(destino, motivo), 'No se pudo trasladar el equipo. Revisa tu conexión e inténtalo de nuevo.');
+    run(() => onConfirm(destino, motivo), 'No se pudo guardar el cambio. Revisa tu conexión e inténtalo de nuevo.');
   };
 
-  const Tarjeta = ({ titulo, puesto: p, tono }) => (
+  const Tarjeta = ({ titulo, puesto: p, tono, vacio = 'Elige un puesto' }) => (
     <div className={`min-w-0 flex-1 rounded-xl border p-3 ${tono}`}>
       <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-gray">{titulo}</p>
-      <p className="text-sm font-semibold text-brand-ink truncate mt-0.5">{p?.nombre ?? 'Elige un puesto'}</p>
+      <p className="text-sm font-semibold text-brand-ink truncate mt-0.5">{p?.nombre ?? vacio}</p>
       {p && <p className="text-xs text-brand-gray truncate">{grupoDe(p).nombre}</p>}
     </div>
   );
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Trasladar equipo">
+    <Modal isOpen={isOpen} onClose={onClose} title={or ? 'Trasladar equipo' : 'Asignar a un puesto'}>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="flex items-center gap-3 p-3 rounded-xl bg-brand-bg">
           <div className="min-w-0 flex-1">
@@ -398,7 +397,7 @@ export const TrasladarModal = ({ isOpen, onClose, equipo, origen, puestos, items
         </div>
 
         <div className="flex items-stretch gap-2">
-          <Tarjeta titulo="Sale de" puesto={or} tono="border-brand-border bg-white" />
+          <Tarjeta titulo="Sale de" puesto={or} vacio="Sin puesto" tono="border-brand-border bg-white" />
           <MoveRight size={18} className="self-center text-brand-gray flex-shrink-0" aria-hidden="true" />
           <Tarjeta titulo="Llega a" puesto={destino} tono={destino ? 'border-brand-orange/50 bg-brand-orange/5' : 'border-dashed border-brand-border bg-white'} />
         </div>
@@ -409,13 +408,15 @@ export const TrasladarModal = ({ isOpen, onClose, equipo, origen, puestos, items
           <div className="space-y-4 animate-reveal">
             {yaHay.length > 0 && (
               <p className="text-xs text-brand-slate bg-brand-bg rounded-lg px-3 py-2">
-                En “{destino.nombre}” ya hay {yaHay.length === 1 ? 'un' : yaHay.length} {etiquetaCasilla(cas).toLowerCase()}: {yaHay.map(x => x.numeroInventario || x.nombre).join(', ')}. Quedan los dos.
+                En “{destino.nombre}” ya hay {yaHay.length === 1 ? 'un' : yaHay.length} {casillaEnFrase(cas)}: {yaHay.map(x => x.numeroInventario || x.nombre).join(', ')}. Quedan los dos.
               </p>
             )}
             <div className="flex items-end gap-3 flex-wrap">
-              <Field label="Motivo (opcional)" className="flex-1 min-w-[200px]">
-                <input value={motivo} onChange={e => setMotivo(e.target.value)} autoFocus placeholder="Ej: cambio de turno, ingreso de personal" className={fieldClass} />
-              </Field>
+              {or && (
+                <Field label="Motivo (opcional)" className="flex-1 min-w-[200px]">
+                  <input value={motivo} onChange={e => setMotivo(e.target.value)} autoFocus placeholder="Ej: cambio de turno, ingreso de personal" className={fieldClass} />
+                </Field>
+              )}
               <Button type="button" variant="ghost" size="sm" onClick={() => setDestino(null)} className="mb-1">Cambiar destino</Button>
             </div>
           </div>
@@ -425,7 +426,7 @@ export const TrasladarModal = ({ isOpen, onClose, equipo, origen, puestos, items
           <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
           <Button variant="primary" type="submit" disabled={busy || !destino} className="flex items-center gap-2">
             {busy ? <Spinner size="sm" tone="dark" /> : <MoveRight size={14} aria-hidden="true" />}
-            {busy ? 'Trasladando…' : 'Trasladar'}
+            {busy ? 'Guardando…' : or ? 'Trasladar' : 'Asignar'}
           </Button>
         </FormActions>
       </form>
@@ -593,7 +594,7 @@ const descripcionMantenimiento = (trabajos, nota) => {
   return [base, extra].filter(Boolean).join(' ') || 'Mantenimiento preventivo general.';
 };
 
-export const MantenimientoModal = ({ isOpen, onClose, onConfirm, equipo, ubicacion, proximaFecha, conPuesto = false }) => {
+export const MantenimientoModal = ({ isOpen, onClose, onConfirm, equipo, ubicacion, proximaFecha, conPuesto = false, varios = null, fechaInicial = null }) => {
   const [fecha, setFecha] = useState('');
   const [trabajos, setTrabajos] = useState([]);
   const [nota, setNota] = useState('');
@@ -601,12 +602,12 @@ export const MantenimientoModal = ({ isOpen, onClose, onConfirm, equipo, ubicaci
   const { busy, error, run, reset } = useAsyncAction();
   // Conserva el último equipo para que la salida animada tenga contenido
   const [ultimo, setUltimo] = useState(null);
-  useEffect(() => { if (equipo) setUltimo({ equipo, ubicacion, proximaFecha, conPuesto }); }, [equipo, ubicacion, proximaFecha, conPuesto]);
-  const ver = equipo ? { equipo, ubicacion, proximaFecha, conPuesto } : ultimo;
+  useEffect(() => { if (equipo) setUltimo({ equipo, ubicacion, proximaFecha, conPuesto, varios }); }, [equipo, ubicacion, proximaFecha, conPuesto, varios]);
+  const ver = equipo ? { equipo, ubicacion, proximaFecha, conPuesto, varios } : ultimo;
 
   useEffect(() => {
-    if (isOpen) { setFecha(hoyLocal()); setTrabajos([]); setNota(''); setFechaError(''); reset(); }
-  }, [isOpen, reset]);
+    if (isOpen) { setFecha(fechaInicial ?? hoyLocal()); setTrabajos([]); setNota(''); setFechaError(''); reset(); }
+  }, [isOpen, fechaInicial, reset]);
 
   const alternar = (t) => setTrabajos(p => (p.includes(t) ? p.filter(x => x !== t) : [...p, t]));
 
@@ -620,15 +621,26 @@ export const MantenimientoModal = ({ isOpen, onClose, onConfirm, equipo, ubicaci
   };
 
   const eq = ver?.equipo;
+  const muchos = ver?.varios?.length > 1 ? ver.varios : null;
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Registrar mantenimiento" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} title={muchos ? `Registrar ${muchos.length} mantenimientos` : 'Registrar mantenimiento'} size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        {eq && (
+        {muchos && (
+          <ul aria-label="Equipos elegidos" className="max-h-36 overflow-y-auto rounded-xl border border-brand-border bg-brand-bg/60 divide-y divide-brand-border">
+            {muchos.map(({ item, ubic }) => (
+              <li key={item.id} className="flex items-baseline justify-between gap-3 px-3.5 py-2">
+                <span className="text-sm font-medium text-brand-ink truncate">{ubic.titulo}</span>
+                <span className="text-xs font-mono text-brand-gray whitespace-nowrap">{item.numeroInventario}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {eq && !muchos && (
           <div className="flex items-center gap-3 rounded-xl border border-brand-border bg-brand-bg/60 px-3.5 py-3">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-brand-ink truncate">{ver.ubicacion || eq.nombre}</p>
               <p className="text-xs text-brand-gray truncate">
-                {eq.categoria === 'Laptops' ? 'Portátil' : 'CPU'} · <span className="font-mono">{eq.numeroInventario}</span>
+                {eq.categoria === 'Laptops' ? 'Portátil' : eq.categoria} · <span className="font-mono">{eq.numeroInventario}</span>
                 {ver.proximaFecha && <> · tocaba el {formatFecha(ver.proximaFecha)}</>}
               </p>
             </div>
@@ -656,7 +668,8 @@ export const MantenimientoModal = ({ isOpen, onClose, onConfirm, equipo, ubicaci
           <textarea value={nota} onChange={e => setNota(e.target.value)} rows={2}
             placeholder="Ej: se cambió el ventilador del procesador" className={`${fieldClass} resize-none`} />
         </Field>
-        {eq && (
+        {muchos && <p className="text-xs text-brand-gray">La misma fecha y los mismos trabajos quedan en la hoja de vida de cada equipo, y en la de su puesto si tiene.</p>}
+        {eq && !muchos && (
           <p className="text-xs text-brand-gray">
             {ver.conPuesto ? 'Queda en la hoja de vida del puesto y en la de' : 'Queda en la hoja de vida de'} <span className="font-medium text-brand-slate">{etiquetaEquipo(eq)}</span>, y actualiza su próximo mantenimiento.
           </p>

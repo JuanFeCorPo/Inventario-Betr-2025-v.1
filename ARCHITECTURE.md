@@ -120,6 +120,7 @@ Cada entrada: `{ timestamp, user, action, changes? }`. Se escribe en cada edici�
 Un equipo pertenece a un puesto con `equipo.puestoId`. La hoja de vida **no se guarda aparte**: `HojaDeVida.jsx` la arma con el puesto, sus equipos (`equiposDelPuesto`) y el historial. Identificación y hardware salen del equipo principal (CPU, o portátil si no hay CPU). Cada acción de `usePuestos` escribe en un solo `writeBatch` el equipo, su historial y el del puesto:
 - **Agregar / reemplazar / retirar** componente: actualiza `puestoId` y `personaEncargada` (= nombre del puesto; al salir queda `Betrmedia`, el valor de stock). Un equipo `Disponible` que entra pasa a `En Uso`. Reemplazar equivale al "tachado" de la hoja de Excel.
 - **Mantenimiento preventivo**: además actualiza `ultimoMantenimiento` del equipo principal (la pantalla de Mantenimientos queda al día).
+- **Manda el puesto:** con `puestoId`, el Encargado no se edita a mano en el formulario del equipo; se cambia con Trasladar (ficha, formulario u hoja de vida). Sin puesto, se escribe libremente o se asigna a uno.
 - Renombrar un puesto actualiza `personaEncargada` de sus equipos.
 
 `personas[].correo` (y su copia plana `correos`) servirá para que el Colaborador vea "Mi puesto".
@@ -159,7 +160,7 @@ El Administrador cambia el rol de cualquiera desde `UsersScreen` (selector de 3 
 
 ### 3.4 Navegación del personal de T.I.
 
-`App.jsx` manda al Colaborador a `ColaboradorScreen` y al personal de T.I. a `StaffApp`, que pinta el marco `AppShell` (pestañas Inicio · Solicitudes · Puestos · Mantenimientos, Avisos y menú de cuenta con Usuarios) y la pantalla activa. `useResumenTI` calcula para el marco lo que pide atención (solicitudes sin atender, puestos con pendientes, mantenimientos vencidos y alertas del inventario). Inicio (`InventoryDashboard`) empieza con la franja **Hoy** (`HoyBand`) y sigue con el inventario.
+`App.jsx` manda al Colaborador a `ColaboradorScreen` y al personal de T.I. a `StaffApp`, que pinta el marco `AppShell` (pestañas Inicio · Solicitudes · Puestos · Mantenimientos, Avisos y menú de cuenta con Usuarios) y la pantalla activa. `useResumenTI` calcula para el marco lo que pide atención (solicitudes sin atender, puestos con pendientes, mantenimientos vencidos y alertas del inventario). Inicio tiene la bienvenida en una línea con el **buscador de toda la app** (`BuscadorGlobal`, `/` o Ctrl+K desde cualquier pantalla): equipos, puestos, personas y tickets abiertos, con `utils/buscar.js` y `utils/texto.js` (sin tildes ni mayúsculas, por palabras en cualquier orden; todos los buscadores usan `coincide`). `InventoryDashboard` empieza con la franja **Hoy** (`HoyBand`) y sigue con el inventario.
 
 ## 4. Funcionalidades principales
 
@@ -169,7 +170,11 @@ Tabla en escritorio / tarjetas en móvil, con búsqueda, filtro por categoría y
 ### 4.2 Mantenimiento preventivo (`MaintenanceScreen`, `utils/maintenance.js`)
 Solo aplica a **Laptops y CPU**. Vista separada, con lista agrupada por urgencia: **Vencidos → Esta semana → Este mes → Próximos**, calculada a partir de `ultimoMantenimiento` (o `fechaIngreso` si nunca tuvo uno) + `frecuenciaMantenimientoMeses` (default 6, editable por equipo).
 
-Se excluyen automáticamente:
+**Registrar varios:** "Elegir varios" marca equipos (o una columna entera) y `registrarPreventivos` (`usePuestos`) escribe en lote la misma fecha y los mismos trabajos en cada equipo y en su puesto.
+
+**Cronograma (F-MAN-01):** es la vista principal de la pantalla (`CronogramaView`, `useCronograma`, `utils/cronograma.js`). Cada computador tiene un renglón P (programado, "MC") y uno E (ejecutado). Lo ejecutado no se llena aparte: se lee en vivo de los registros `tipo: 'preventivo'` del historial de equipos y puestos (sin repetir el mismo día; si no hay, cuenta `ultimoMantenimiento`). Programado es junio salvo que se cambie con "Programar", que guarda `equipos/{id}.cronograma[año].plan` (meses 1–12). Se descarga en Excel sobre `public/plantillas/F-MAN-01.xlsx` (hecha con `scripts/hojas-de-vida/crear-plantilla-cronograma.mjs`) y en PDF (`utils/cronogramaExport.js`), siempre con los datos del momento.
+
+En la vista "Por urgencia" se excluyen automáticamente:
 - Equipos `De Baja` o `Fuera de Servicio` (no tiene sentido mantenerlos mientras están dañados/retirados).
 - Equipos marcados `sinMantenimiento` (casilla manual, para equipos en backup sin uso).
 
@@ -188,13 +193,19 @@ Al guardar un equipo se revisan `numeroSerial` y `numeroInventario` contra **tod
 Export de inventario completo, historial de un equipo, o reporte por periodo (`utils/report.js`, usa `collectionGroup('historial')`). Import valida/normaliza cada fila (categoría, estado, condición, fechas) y reporta errores/advertencias antes de confirmar. Los valores libres (nombre, observaciones, notas) se **sanitizan contra inyección de fórmulas** (CSV/Excel formula injection): si empiezan por `=`, `+`, `-` o `@` se neutralizan con un apóstrofe. La librería `xlsx` se carga con `import()` dinámico — no va en el bundle inicial.
 
 ### 4.6 Autenticación y seguridad
-- **Login:** Firebase Auth (email/contraseña), persistencia de sesión limitada al navegador (`browserSessionPersistence`).
+- **Login:** Firebase Auth (email/contraseña), sesión persistente (ver abajo).
 - **Autorización de dos niveles:** estar autenticado en Firebase no basta — además debe existir un doc en `users/{uid}` con `active: true`. Roles: `Administrador` (todo), `Lector` (solo lectura + crear equipos) y `Colaborador` (cuenta de Google de la empresa; **no ve el inventario**: las reglas usan `isActiveStaff()` = Administrador o Lector para todo `artifacts/…`, historial y alertas). El Colaborador solo ve `ColaboradorScreen`, que será la puerta de "Mi puesto", reportes y solicitudes.
 - **Login con Google:** `signInWithPopup` con `hd: betrmedia.com` (solo sugiere el dominio; el control real es `accessForUnregistered` en `utils/roles.js` y las reglas). El bloqueo por intentos fallidos aplica solo a correo/contraseña.
 - **Bloqueo de login** (`utils/loginLockout.js`): 3 intentos fallidos → bloqueo de 1 hora, guardado en Firestore (`loginAttempts/{email}`, doc ID = correo normalizado) para que sea real y no se evada borrando el caché del navegador. El mensaje de error es siempre el mismo ("Email o contraseña incorrectos") sin importar la causa (contraseña mala, correo inexistente, cuenta bloqueada) — no revela información al atacante.
-- **Sesión persistente** (`App.jsx`): el inicio de sesión usa `browserLocalPersistence`, así que sobrevive a recargar la página, cerrar la pestaña y reiniciar el navegador, y no hay cierre por inactividad: T.I. deja la app abierta todo el día para ver los tickets. La sesión termina solo con "Cerrar sesión" (o si T.I. desactiva el usuario). Antes: sesión de pestaña (`browserSessionPersistence`) y cierre a las 8 h sin actividad.
+- **Sesión persistente** (`App.jsx`): `config/firebase.js` deja la persistencia por defecto de `getAuth` (IndexedDB) y **no** se llama a `setPersistence(browserLocalPersistence)`: esa llamada pasaba la sesión a localStorage y, al abrir otra pestaña, las que ya estaban abiertas la daban por cerrada (volvían al login). Si falla la lectura del perfil se muestra `PerfilErrorScreen` con reintento. La sesión sobrevive a recargar la página, cerrar la pestaña y reiniciar el navegador, y no hay cierre por inactividad: T.I. deja la app abierta todo el día para ver los tickets. La sesión termina solo con "Cerrar sesión" (o si T.I. desactiva el usuario). Antes: sesión de pestaña (`browserSessionPersistence`) y cierre a las 8 h sin actividad.
 
 ---
+
+### 4.7 Fechas sin hora
+Un `<input type="date">` se guarda con `fechaDeISO` (mediodía local) y se lee con `diaDeTimestamp` / `isoDeTimestamp` (`utils/format.js`). Los datos viejos se guardaron a medianoche UTC y en Colombia salían un día antes; esas funciones los reconocen, así que no hizo falta migrar.
+
+### 4.8 Usuarios (`UsersScreen`)
+Búsqueda por nombre o correo y filtros por rol o sin acceso. Los cambios de rol y de acceso ofrecen Deshacer (también queda en el historial); dar Administrador pide confirmación.
 
 ## 5. Reglas de seguridad de Firestore (`firestore.rules`)
 

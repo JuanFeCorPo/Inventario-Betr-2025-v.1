@@ -1,17 +1,17 @@
 import { useState, useMemo, useRef } from 'react';
-import { Modal, Button, StatusBadge, NewBadge, FormError, Spinner } from '../ui';
+import { Modal, Button, StatusBadge, NewBadge, FormActions, FormError, Spinner } from '../ui';
 import HistoryTimeline from '../HistoryTimeline';
 import { exportItemHistory } from '../../utils/excel';
 import useEquipoHistorial from '../../hooks/useEquipoHistorial';
 import { getMaintenanceInfo } from '../../utils/maintenance';
-import { formatFecha } from '../../utils/format';
+import { formatFecha, diaDeTimestamp } from '../../utils/format';
 import { fieldClass } from '../ui/fieldClasses';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { CATEGORIAS_CON_ESPECIFICACIONES, CAMPOS_ESPECIFICACIONES, CATEGORIAS_CON_CARGADOR } from '../../config/constants';
-import { Edit, Archive, Trash2, StickyNote, Download, ClipboardPlus } from 'lucide-react';
+import { Edit, Archive, Trash2, StickyNote, Download, ClipboardPlus, Monitor, MoveRight } from 'lucide-react';
 import { CATEGORIAS_CON_MANTENIMIENTO } from '../../config/constants';
 import { entradasDeEquipo, datosHojaEquipo } from '../../utils/hojaDeVida';
-import { TIPOS_EVENTO } from '../../utils/puestos';
+import { TIPOS_EVENTO, nombresPersonas } from '../../utils/puestos';
 import DescargarHoja from '../puestos/DescargarHoja';
 import { EventoModal } from '../puestos/PuestoModals';
 
@@ -22,7 +22,7 @@ const Field = ({ label, value }) => (
   </div>
 );
 
-const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, onDeactivate, onDelete, onAddNote, onRegistrarEvento }) => {
+const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, onDeactivate, onDelete, onAddNote, onRegistrarEvento, puesto = null, onAbrirPuesto, onTrasladar }) => {
   const [noteOpen,   setNoteOpen]   = useState(false);
   const [eventoOpen, setEventoOpen] = useState(false);
   const [note,       setNote]       = useState('');
@@ -78,6 +78,25 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
           </div>
         </div>
 
+        {/* Dónde está: su puesto manda; sin puesto, se puede asignar a uno */}
+        {(puesto || (isAdmin && item.estado !== 'De Baja')) && (
+          <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
+            <Monitor size={18} className="text-brand-slate flex-shrink-0" aria-hidden="true" />
+            <div className="min-w-0 flex-1 basis-[calc(100%-2.5rem)] sm:basis-40">
+              <p className="text-sm font-semibold text-brand-ink truncate">{puesto ? puesto.nombre : 'Sin puesto'}{puesto?.archivado ? ' (archivado)' : ''}</p>
+              <p className="text-xs text-brand-gray truncate">
+                {puesto ? nombresPersonas(puesto.personas) || 'Sin persona asignada' : 'No está en ningún puesto de trabajo'}
+              </p>
+            </div>
+            {puesto && <Button variant="secondary" size="sm" onClick={() => onAbrirPuesto(puesto)}>Abrir puesto</Button>}
+            {isAdmin && item.estado !== 'De Baja' && !puesto?.archivado && (
+              <Button variant="secondary" size="sm" onClick={() => onTrasladar(item)} className="flex items-center gap-1.5">
+                <MoveRight size={13} aria-hidden="true" /> {puesto ? 'Trasladar' : 'Asignar a un puesto'}
+              </Button>
+            )}
+          </div>
+        )}
+
         {/* Ficha de datos */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 bg-brand-bg/60 border border-brand-border rounded-xl p-4">
           <Field label="Categoría" value={item.categoria} />
@@ -85,10 +104,10 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
           <Field label="Nº de inventario" value={item.numeroInventario} />
           <Field label="Nº de serial" value={item.numeroSerial} />
           {CATEGORIAS_CON_CARGADOR.includes(item.categoria) && <Field label="Cargador" value={item.cargador} />}
-          <Field label="Encargado" value={item.personaEncargada} />
-          <Field label="Fecha de ingreso" value={item.fechaIngreso?.toDate ? formatFecha(item.fechaIngreso.toDate()) : '—'} />
+          {!puesto && <Field label="Encargado" value={item.personaEncargada} />}
+          <Field label="Fecha de ingreso" value={formatFecha(diaDeTimestamp(item.fechaIngreso))} />
           {item.estado === 'De Baja' && (
-            <Field label="Fecha de baja" value={item.fecha_baja?.toDate ? formatFecha(item.fecha_baja.toDate()) : '—'} />
+            <Field label="Fecha de baja" value={formatFecha(diaDeTimestamp(item.fecha_baja))} />
           )}
           {item.motivo_baja && <Field label="Motivo de baja" value={item.motivo_baja} />}
           {maintenanceInfo && (
@@ -208,7 +227,7 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
 
         {/* Acciones */}
         {isAdmin && (
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-brand-border flex-wrap">
+          <FormActions>
             <Button variant="dangerGhost" onClick={onDelete} className="flex items-center gap-1.5 mr-auto">
               <Trash2 size={14} /> Eliminar
             </Button>
@@ -220,7 +239,7 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
             <Button variant="primary" onClick={onEdit} className="flex items-center gap-1.5">
               <Edit size={14} /> Editar
             </Button>
-          </div>
+          </FormActions>
         )}
       </div>
     </Modal>

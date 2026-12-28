@@ -5,12 +5,13 @@
 //  atención. La barra es oscura (tinta de marca) con botones translúcidos.
 // ─────────────────────────────────────────────
 
-import { useState } from 'react';
-import { Home, MessageSquareWarning, Monitor, Wrench, LogOut, Users, ChevronDown, ShieldCheck, Eye, PencilLine, BellRing } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Home, MessageSquareWarning, Monitor, Wrench, LogOut, Users, ChevronDown, ShieldCheck, Eye, PencilLine, BellRing, Search } from 'lucide-react';
 import { LOGO_URL } from '../../config/constants';
 import { usePopover } from '../../hooks/usePopover';
 import AlertsBell from '../AlertsBell';
 import Avatar from './Avatar';
+import BuscadorGlobal from './BuscadorGlobal';
 
 const PESTANAS = [
   { key: 'dashboard',   label: 'Inicio',         icon: Home,                 conteo: null,             aviso: '' },
@@ -46,7 +47,7 @@ const RolBadge = ({ role }) => {
   );
 };
 
-const MenuUsuario = ({ user, onUsers, onLogout, onGuardarNombre }) => {
+const MenuUsuario = ({ user, onUsers, enUsuarios, onLogout, onGuardarNombre, avisos }) => {
   const { open, setOpen, ref, shown } = usePopover();
   const [editando, setEditando] = useState(false);
   const [nombre, setNombre] = useState('');
@@ -69,7 +70,7 @@ const MenuUsuario = ({ user, onUsers, onLogout, onGuardarNombre }) => {
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}
         aria-label={`Cuenta de ${nombreVisible(user)} (${user.role})`}
-        className={`flex items-center gap-2.5 h-11 pl-1.5 pr-2.5 rounded-xl transition ${VIDRIO}`}>
+        className={`flex items-center gap-2.5 h-11 pl-1.5 pr-2.5 rounded-xl transition ${VIDRIO} ${enUsuarios ? 'ring-2 ring-brand-orange' : ''}`}>
         <Avatar user={user} />
         <span className="hidden lg:block text-left min-w-0 max-w-[160px]">
           <span className="block text-sm font-semibold text-white leading-tight truncate">{nombreVisible(user)}</span>
@@ -109,8 +110,13 @@ const MenuUsuario = ({ user, onUsers, onLogout, onGuardarNombre }) => {
               </button>
             )}
             {esAdmin && (
-              <button role="menuitem" type="button" className={item} onClick={() => { setOpen(false); onUsers(); }}>
+              <button role="menuitem" type="button" aria-current={enUsuarios ? 'page' : undefined} className={item} onClick={() => { setOpen(false); onUsers(); }}>
                 <Users size={15} className="text-brand-slate" aria-hidden="true" /> Usuarios
+              </button>
+            )}
+            {avisos?.permiso === 'default' && (
+              <button role="menuitem" type="button" className={`${item} lg:hidden`} onClick={() => { setOpen(false); avisos.pedirPermiso(); }}>
+                <BellRing size={15} className="text-brand-slate" aria-hidden="true" /> Activar avisos de tickets
               </button>
             )}
             <button role="menuitem" type="button" className={`${item} text-rose-700`} onClick={() => { setOpen(false); onLogout(); }}>
@@ -125,6 +131,28 @@ const MenuUsuario = ({ user, onUsers, onLogout, onGuardarNombre }) => {
 
 // `avisos`: { permiso, pedirPermiso } de useAvisosRespuesta; el botón sale mientras la persona no haya decidido.
 const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen, avisos, children }) => {
+  const [buscando, setBuscando] = useState(false);
+  // "/" o Ctrl+K abren el buscador desde cualquier pantalla (no mientras se escribe ni sobre un modal)
+  useEffect(() => {
+    const onKey = (e) => {
+      const ctrlK = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k';
+      const barra = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey
+        && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.target.isContentEditable;
+      if ((!ctrlK && !barra) || document.querySelector('.modal-overlay[data-state="open"]')) return;
+      e.preventDefault();
+      setBuscando(true);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+  const elegir = (r) => {
+    setBuscando(false);
+    if (r.tipo === 'ticket') onNavigate('solicitudes', { ticketId: r.id });
+    else if (r.tipo === 'puesto') onNavigate('puestos', { puestoId: r.id });
+    else onNavigate('dashboard', { equipoId: r.id });
+  };
+  const verEquipos = (term) => { setBuscando(false); onNavigate('dashboard', { filtro: { estado: 'Todos', termino: term } }); };
+
   const actual = PESTANAS.some(p => p.key === screen) ? screen : null;
   const conteo = (p) => (p.conteo ? resumen.conteos[p.conteo] ?? 0 : 0);
   const irAlAviso = (alerta) => {
@@ -139,13 +167,13 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
         Saltar al contenido
       </a>
       <header className="relative z-30 bg-nav-tech text-white shadow-[0_8px_24px_rgba(21,33,42,0.18)]">
-        <div className="max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center gap-3 sm:gap-6">
-          <button type="button" onClick={() => onNavigate('dashboard')} className="flex items-center gap-3 min-w-0 flex-shrink-0 rounded-lg" aria-label="BETR MEDIA TECH, ir a Inicio">
+        <div className="max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center gap-2 sm:gap-6">
+          <button type="button" onClick={() => onNavigate('dashboard')} className="flex items-center gap-2 sm:gap-3 min-w-0 sm:flex-shrink-0 rounded-lg" aria-label="BETR MEDIA TECH, ir a Inicio">
             <span className="w-10 h-10 flex items-center justify-center rounded-xl bg-white/[0.06] border border-white/[0.12] flex-shrink-0">
               <img src={LOGO_URL} alt="" className="h-6 w-auto object-contain" />
             </span>
             <span className="min-w-0 text-left">
-              <span className="block text-sm sm:text-[15px] font-bold tracking-[0.08em] leading-tight truncate">BETR MEDIA TECH</span>
+              <span className="block text-[13px] sm:text-[15px] font-bold tracking-[0.04em] sm:tracking-[0.08em] leading-tight truncate">BETR MEDIA TECH</span>
               <span className="hidden sm:block text-[11px] text-white/60 leading-tight">Activos y soporte de T.I.</span>
             </span>
           </button>
@@ -168,32 +196,44 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
           </nav>
 
           <div className="ml-auto flex items-center gap-2 flex-shrink-0">
+            {actual !== 'dashboard' && (
+              <button type="button" onClick={() => setBuscando(true)} aria-label="Buscar en todo" title="Buscar en todo ( / o Ctrl+K )"
+                className={`h-11 w-11 flex items-center justify-center rounded-xl transition ${VIDRIO}`}>
+                <Search size={16} aria-hidden="true" />
+              </button>
+            )}
             {avisos?.permiso === 'default' && (
               <button type="button" onClick={avisos.pedirPermiso} title="Activar los avisos del navegador: te avisan al llegar un ticket nuevo o una respuesta, con la app abierta"
-                className={`h-11 px-3 flex items-center gap-2 rounded-xl text-sm font-medium transition ${VIDRIO}`}>
-                <BellRing size={16} className="text-brand-amber" aria-hidden="true" /><span className="hidden lg:inline">Activar avisos</span>
-                <span className="sr-only lg:hidden">Activar avisos de tickets nuevos</span>
+                className={`h-11 px-3 hidden lg:flex items-center gap-2 rounded-xl text-sm font-medium transition ${VIDRIO}`}>
+                <BellRing size={16} className="text-brand-amber" aria-hidden="true" />Activar avisos
               </button>
             )}
             <AlertsBell alerts={resumen.alerts} onGoTo={irAlAviso} onDismiss={resumen.dismissAlert} botonClassName={`h-11 w-11 ${VIDRIO}`} />
-            <MenuUsuario user={user} onUsers={() => onNavigate('users')} onLogout={onLogout} onGuardarNombre={onGuardarNombre} />
+            <MenuUsuario user={user} onUsers={() => onNavigate('users')} enUsuarios={screen === 'users'} avisos={avisos} onLogout={onLogout} onGuardarNombre={onGuardarNombre} />
           </div>
         </div>
 
-        {/* Bienvenida: solo en Inicio */}
+        {/* Inicio: la bienvenida en una línea y el buscador de toda la app */}
         {actual === 'dashboard' && (
-          <div className="max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-8 sm:pt-5 sm:pb-10 border-t border-white/[0.08]">
-            <h1 className="text-2xl sm:text-[2rem] font-bold leading-tight text-balance">
-              Bienvenido a <span className="tracking-wide whitespace-nowrap">BETR MEDIA TECH</span>
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm sm:text-base text-white/70 leading-relaxed text-pretty">
-              Gestiona, consulta y realiza seguimiento a los activos tecnológicos y solicitudes de soporte de nuestra compañía desde un solo lugar.
-            </p>
+          <div className="border-t border-white/[0.08]">
+            <div className="max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-x-6 gap-y-2.5">
+              <h1 className="text-base sm:text-lg font-semibold leading-tight">
+                Bienvenido a <span className="tracking-wide whitespace-nowrap">BETR MEDIA TECH</span>
+              </h1>
+              <button type="button" onClick={() => setBuscando(true)}
+                className={`w-full md:w-[420px] h-11 px-3.5 flex items-center gap-2.5 rounded-xl text-sm text-left transition ${VIDRIO}`}>
+                <Search size={16} className="text-brand-amber flex-shrink-0" aria-hidden="true" />
+                <span className="flex-1 truncate">Buscar equipo, puesto, persona o ticket</span>
+                <kbd className="hidden md:flex items-center justify-center w-6 h-6 text-xs font-mono rounded border border-white/20" aria-hidden="true">/</kbd>
+              </button>
+            </div>
           </div>
         )}
       </header>
 
       <div id="contenido">{children}</div>
+      <BuscadorGlobal isOpen={buscando} onClose={() => setBuscando(false)} datos={resumen.datos} cargando={resumen.cargandoItems}
+        onElegir={elegir} onVerEquipos={verEquipos} />
 
       {/* Celular: pestañas abajo, al alcance del pulgar */}
       <nav aria-label="Secciones" className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-[#15212A]/90 backdrop-blur-md border-t border-white/10 shadow-[0_-8px_24px_rgba(21,33,42,0.18)] pb-[env(safe-area-inset-bottom)]">

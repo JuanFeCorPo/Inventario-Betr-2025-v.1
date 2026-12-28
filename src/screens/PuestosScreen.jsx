@@ -9,18 +9,19 @@ import { ArrowLeft, Plus, Search, Loader2, Monitor, AlertTriangle, FileUp, Chevr
 import { EmptyState, Button, ToastHost } from '../components/ui';
 import { formatFecha } from '../utils/format';
 import {
-  CASILLAS, agruparPuestos, equiposDelPuesto, equiposPorCasilla, etiquetaCasilla, grupoDe, resumenPuesto,
+  CASILLAS, agruparPuestos, equiposDelPuesto, equiposPorCasilla, grupoDe, resumenPuesto, textoFaltan,
 } from '../utils/puestos';
 import useInventory from '../hooks/useInventory';
 import usePuestos from '../hooks/usePuestos';
 import useToast from '../hooks/useToast';
+import { teclasRadio, tabRadio } from '../hooks/usePopover';
+import { coincide, camposPuesto } from '../utils/buscar';
 import HojaDeVida from '../components/puestos/HojaDeVida';
 import { PuestoFormModal } from '../components/puestos/PuestoModals';
 import ImportarHojasModal from '../components/puestos/ImportarHojasModal';
 import { iconoCasilla } from '../components/puestos/casillaIcons';
 import { yaImportado } from '../utils/importarHojas';
 
-const plano = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 // Tira de casillas: un ícono por casilla, lleno si tiene equipo, punteado si está vacía.
 const TiraCasillas = ({ equipos }) => {
@@ -47,7 +48,7 @@ const FilaPuesto = ({ puesto, equipos, onOpen }) => {
   const estado = r.conFalla > 0
     ? { txt: `${r.conFalla} con falla`, cls: 'text-rose-700 font-semibold', icon: true }
     // Mismo orden que resumenPuesto (y que Inicio): falla > falta algo > mantenimiento vencido
-    : r.faltan.length ? { txt: `Falta ${r.faltan.map(k => etiquetaCasilla(k).toLowerCase().replace('cpu / portátil', 'CPU')).join(', ')}`, cls: 'text-amber-800' }
+    : r.faltan.length ? { txt: textoFaltan(r.faltan), cls: 'text-amber-800' }
       : r.vencido ? { txt: 'Mant. vencido', cls: 'text-rose-700 font-medium' }
         : r.mant ? { txt: `Mant. ${formatFecha(r.mant.proximaFecha)}`, cls: 'text-brand-gray' }
           : { txt: equipos.length ? `${equipos.length} equipos` : 'Puesto vacío', cls: 'text-brand-gray' };
@@ -125,21 +126,17 @@ const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
   );
 
   const areas = useMemo(() => {
-    const q = plano(term).trim();
-    const lista = puestos.filter(p => (!soloPendientes || pendientes.has(p.id)) && (!q
-      || plano(p.nombre).includes(q)
-      || plano(grupoDe(p).nombre).includes(q)
-      || (p.personas ?? []).some(x => plano(x.nombre).includes(q) || plano(x.correo).includes(q))
-      || (equiposPorPuesto.get(p.id) ?? []).some(e => plano(e.numeroInventario).includes(q) || plano(e.numeroSerial).includes(q))));
+    const lista = puestos.filter(p => (!soloPendientes || pendientes.has(p.id)) && coincide(term, [
+      ...camposPuesto(p), ...(equiposPorPuesto.get(p.id) ?? []).flatMap(e => [e.numeroInventario, e.numeroSerial]),
+    ]));
     return agruparPuestos(lista);
   }, [puestos, term, soloPendientes, pendientes, equiposPorPuesto]);
   const hayResultados = areas.length > 0;
 
   const archivadosFiltrados = useMemo(() => {
-    const q = plano(term).trim();
-    return archivados.filter(p => !q
-      || plano(p.nombre).includes(q) || plano(p.archivadoMotivo).includes(q) || plano(p.archivadoPersonas).includes(q)
-      || (equiposPorPuesto.get(p.id) ?? []).some(e => plano(e.numeroInventario).includes(q) || plano(e.numeroSerial).includes(q)));
+    return archivados.filter(p => coincide(term, [
+      ...camposPuesto(p), p.archivadoMotivo, ...(equiposPorPuesto.get(p.id) ?? []).flatMap(e => [e.numeroInventario, e.numeroSerial]),
+    ]));
   }, [archivados, term, equiposPorPuesto]);
 
   const selected = puestos.find(p => p.id === selectedId) ?? archivados.find(p => p.id === selectedId);
@@ -251,11 +248,11 @@ const PuestosScreen = ({ db, user, onBack, puestoInicial = null }) => {
                       </button>
                     )}
                   </div>
-                  <div role="radiogroup" aria-label="Mostrar" className="flex gap-1 p-1 vidrio rounded-xl w-fit">
-                    {[['todos', `Todos · ${puestos.length}`], ['pendientes', `Con pendientes · ${pendientes.size}`], ['archivados', `Archivados · ${archivados.length}`]].map(([v, label]) => (
-                      <button key={v} type="button" role="radio" aria-checked={vista === v} onClick={() => setVista(v)}
-                        className={`h-8 px-3 rounded-lg text-sm font-medium transition whitespace-nowrap flex items-center gap-1.5 ${vista === v ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>
-                        {v === 'archivados' && <Archive size={13} aria-hidden="true" />}{label}
+                  <div role="radiogroup" aria-label="Mostrar" onKeyDown={teclasRadio} className="flex gap-1 p-1 vidrio rounded-xl w-full sm:w-fit">
+                    {[['todos', `Todos · ${puestos.length}`], ['pendientes', `Pendientes · ${pendientes.size}`], ['archivados', `Archivados · ${archivados.length}`]].map(([v, label]) => (
+                      <button key={v} type="button" role="radio" aria-checked={vista === v} tabIndex={tabRadio(vista === v)} onClick={() => setVista(v)}
+                        className={`h-11 sm:h-8 px-1.5 sm:px-3 flex-auto justify-center rounded-lg text-[13px] sm:text-sm font-medium transition whitespace-nowrap flex items-center gap-1.5 ${vista === v ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>
+                        {v === 'archivados' && <Archive size={13} className="hidden sm:block" aria-hidden="true" />}{label}
                       </button>
                     ))}
                   </div>
