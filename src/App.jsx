@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useState, useEffect } from 'react';
 import {
   onAuthStateChanged, signInWithEmailAndPassword,
   signOut, sendPasswordResetEmail,
@@ -7,16 +7,36 @@ import {
 import { doc, getDoc, setDoc, updateDoc, arrayUnion, serverTimestamp, Timestamp } from 'firebase/firestore';
 
 import { firebaseConfig, configError, initFirebase } from './config/firebase';
-import { isLoginLocked, recordFailedLogin, clearLoginAttempts } from './utils/loginLockout';
+import { esErrorDeCredenciales, isLoginLocked, recordFailedLogin, clearLoginAttempts } from './utils/loginLockout';
 import { COMPANY_DOMAIN, accessForUnregistered, isCompanyEmail, isGoogleUser } from './utils/roles';
 import LoginScreen        from './screens/LoginScreen';
 import ColaboradorScreen  from './screens/ColaboradorScreen';
-import StaffApp           from './screens/StaffApp';
 import { Avisos, Spinner } from './components/ui';
 import useFocoPerdido from './hooks/useFocoPerdido';
 import { olvidarBorradores } from './hooks/useSinGuardar';
 import ConfigErrorScreen  from './screens/ConfigErrorScreen';
 import PerfilErrorScreen  from './screens/PerfilErrorScreen';
+
+// Las pantallas de T.I. van aparte: el colaborador no las descarga. Si el archivo ya no existe
+// (se publicó una versión nueva con la página abierta), se recarga una sola vez.
+const CLAVE_RECARGA = 'betr-recarga-version';
+const StaffApp = lazy(() => import('./screens/StaffApp').catch((e) => {
+  console.error('No se pudo cargar la aplicación:', e);
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(CLAVE_RECARGA) || 0) > 60000) {
+      sessionStorage.setItem(CLAVE_RECARGA, String(Date.now()));
+      window.location.reload();
+      return new Promise(() => {});
+    }
+  } catch { /* sin almacenamiento: se muestra la pantalla para reintentar */ }
+  return { default: PerfilErrorScreen };
+}));
+
+const Cargador = () => (
+  <div className="min-h-screen bg-brand-bg flex justify-center items-center">
+    <Spinner size="lg" />
+  </div>
+);
 
 // ── Entrada directa desde BETR People Center ──────────────────────────────────
 // El menú de BETR PC abre /?entrar=google&correo=persona@betrmedia.com. Si aquí no hay
@@ -169,7 +189,7 @@ export default function App() {
       await clearLoginAttempts(db, email);
       return result;
     } catch (err) {
-      await recordFailedLogin(db, email);
+      if (esErrorDeCredenciales(err?.code)) await recordFailedLogin(db, email).catch(e => console.error('No se registró el intento:', e));
       throw err;
     }
   };
@@ -224,13 +244,7 @@ export default function App() {
   // La sesión no se cierra sola: ni al recargar la página ni por inactividad (T.I. necesita la app
   // abierta todo el día para ver los tickets). Se cierra solo con "Cerrar sesión".
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-brand-bg flex justify-center items-center">
-        <Spinner size="lg" />
-      </div>
-    );
-  }
+  if (loading) return <Cargador />;
 
   if (hasError) return <ConfigErrorScreen />;
   if (perfilError) return <PerfilErrorScreen onLogout={handleLogout} />;
@@ -240,7 +254,7 @@ export default function App() {
   // El personal de T.I. entra al marco con pestañas (StaffApp); la navegación vive allí.
   const screenEl = user.role === 'Colaborador'
     ? <ColaboradorScreen db={db} user={user} onLogout={handleLogout} />
-    : <StaffApp db={db} user={user} onLogout={handleLogout} onGuardarNombre={handleGuardarNombre} />;
+    : <Suspense fallback={<Cargador />}><StaffApp db={db} user={user} onLogout={handleLogout} onGuardarNombre={handleGuardarNombre} /></Suspense>;
 
   return (
     <>

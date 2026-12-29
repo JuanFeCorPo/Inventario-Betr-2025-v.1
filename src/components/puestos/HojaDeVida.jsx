@@ -114,7 +114,7 @@ const Casilla = ({ casilla, equipos, sinCodigo, retirados, isAdmin, onAgregar, o
                 <button type="button" onClick={() => onVerEquipo(e.id)} title="Ver ficha del equipo"
                   className="block text-left text-sm text-brand-ink leading-snug break-words py-[13px] -my-[13px] raton:py-0 raton:my-0 rounded hover:underline underline-offset-2">{e.nombre}</button>
                 <p className="text-xs text-brand-gray">
-                  <span className="font-mono text-brand-slate whitespace-nowrap">{e.numeroInventario || 'Sin Nº'}</span>
+                  <span className="font-mono text-brand-slate inline-block max-w-full align-bottom break-words">{e.numeroInventario || 'Sin Nº'}</span>
                   {serialLimpio(e.numeroSerial) ? <> · <span className="whitespace-nowrap">SN</span> <span className="font-mono [overflow-wrap:anywhere]">{serialLimpio(e.numeroSerial)}</span></> : null}
                 </p>
                 {e.cargador && casilla.key !== 'principal' && (

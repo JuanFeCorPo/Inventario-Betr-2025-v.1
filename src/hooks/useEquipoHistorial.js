@@ -4,20 +4,18 @@
 // ─────────────────────────────────────────────
 
 import { useEffect, useState } from 'react';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection } from 'firebase/firestore';
+import { escuchar } from './useConexion';
 import { EQUIPOS_PATH } from '../config/firebase';
 
 const useEquipoHistorial = (db, equipoId) => {
   const [historial, setHistorial] = useState([]);
 
   useEffect(() => {
-    if (!db || !equipoId) { setHistorial([]); return; }
-    const unsub = onSnapshot(
-      collection(db, EQUIPOS_PATH, equipoId, 'historial'),
-      snap => setHistorial(snap.docs.map(d => ({ ...d.data(), id: d.id }))),
-      () => setHistorial([]),
-    );
-    return unsub;
+    setHistorial([]);
+    if (!db || !equipoId) return undefined;
+    return escuchar(collection(db, EQUIPOS_PATH, equipoId, 'historial'),
+      snap => setHistorial(snap.docs.map(d => ({ ...d.data(), id: d.id }))));
   }, [db, equipoId]);
 
   return historial;

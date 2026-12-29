@@ -9,7 +9,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Home, MessageSquareWarning, Monitor, Wrench, LogOut, Users, ChevronDown, ShieldCheck, Eye, PencilLine, BellRing, Search , PackagePlus } from 'lucide-react';
 import { LOGO_URL } from '../../config/constants';
 import { usePopover } from '../../hooks/usePopover';
+import useToast from '../../hooks/useToast';
 import AlertsBell from '../AlertsBell';
+import AvisoConexion from './AvisoConexion';
 import Avatar from './Avatar';
 import BuscadorGlobal from './BuscadorGlobal';
 
@@ -136,6 +138,16 @@ const MenuUsuario = ({ user, onUsers, enUsuarios, onLogout, onGuardarNombre, avi
 // `avisos`: { permiso, pedirPermiso } de useAvisosRespuesta; el botón sale mientras la persona no haya decidido.
 const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen, avisos, datosBusqueda, onAbrirBuscador, children }) => {
   const [buscando, setBuscando] = useState(false);
+  const { show: showToast } = useToast();
+  const ocultarAviso = async (alerta) => {
+    try {
+      await resumen.dismissAlert(alerta);
+      showToast('Aviso oculto 15 días para todo T.I.', { action: { label: 'Deshacer', onClick: async () => {
+        try { await resumen.mostrarAlerta(alerta); showToast('El aviso vuelve a la campana'); }
+        catch { showToast('No se pudo deshacer. Revisa tu conexión e inténtalo de nuevo.'); }
+      } } });
+    } catch (e) { console.error(e); showToast('No se pudo ocultar el aviso. Revisa tu conexión e inténtalo de nuevo.'); }
+  };
   const abrirBuscador = useCallback(() => { onAbrirBuscador(); setBuscando(true); }, [onAbrirBuscador]);
   // "/" o Ctrl+K abren el buscador desde cualquier pantalla (no mientras se escribe ni sobre un modal)
   useEffect(() => {
@@ -213,7 +225,7 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
                 <BellRing size={16} className="text-brand-amber" aria-hidden="true" /><span className="hidden 2xl:inline">Activar avisos</span>
               </button>
             )}
-            <AlertsBell alerts={resumen.alerts} onGoTo={irAlAviso} onDismiss={user.role === 'Administrador' ? resumen.dismissAlert : null} botonClassName={`h-11 w-11 ${VIDRIO}`} />
+            <AlertsBell alerts={resumen.alerts} onGoTo={irAlAviso} onDismiss={user.role === 'Administrador' ? ocultarAviso : null} botonClassName={`h-11 w-11 ${VIDRIO}`} />
             <MenuUsuario user={user} onUsers={() => onNavigate('users')} enUsuarios={screen === 'users'} avisos={avisos} onLogout={onLogout} onGuardarNombre={onGuardarNombre} />
           </div>
         </div>
@@ -235,6 +247,7 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
           </div>
         )}
       </header>
+      <AvisoConexion />
 
       <div id="contenido" tabIndex={-1} className="outline-none">{children}</div>
       <BuscadorGlobal isOpen={buscando} onClose={() => setBuscando(false)} datos={datosBusqueda} cargando={resumen.cargandoItems}

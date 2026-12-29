@@ -19,7 +19,7 @@ import { sePuedeAnular } from '../../utils/historial';
 const Field = ({ label, value }) => (
   <div>
     <p className="text-xs text-brand-gray mb-0.5">{label}</p>
-    <p className="text-brand-ink font-medium text-sm">{value || '—'}</p>
+    <p className="text-brand-ink font-medium text-sm [overflow-wrap:anywhere]">{value || '—'}</p>
   </div>
 );
 

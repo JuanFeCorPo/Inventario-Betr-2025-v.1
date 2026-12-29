@@ -6,6 +6,10 @@ import { useState, useRef, useCallback } from 'react';
 // error queda a la vista para mostrarlo dentro del modal.
 const MENSAJE_POR_DEFECTO = 'No se pudo completar la acción. Revisa tu conexión e inténtalo de nuevo.';
 
+// Sin red, Firestore no falla: espera. Sin este aviso el formulario se queda en "Guardando…" sin explicar nada.
+const MENSAJE_LENTO = 'Está tardando más de lo normal: la conexión puede estar caída. Se guardará cuando vuelva; no cierres la página.';
+const LENTO_MS = 8000;
+
 const useAsyncAction = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -17,14 +21,18 @@ const useAsyncAction = () => {
     running.current = true;
     setBusy(true);
     setError('');
+    const lento = setTimeout(() => setError(MENSAJE_LENTO), LENTO_MS);
     try {
       await action();
+      clearTimeout(lento);
+      setError('');
       return true;
     } catch (err) {
       console.error(err);
-      setError(mensaje);
+      setError(err?.paraPersona ?? mensaje); // el error puede traer su propia explicación
       return false;
     } finally {
+      clearTimeout(lento);
       running.current = false;
       setBusy(false);
     }

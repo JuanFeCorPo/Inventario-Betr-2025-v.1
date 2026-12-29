@@ -7,7 +7,7 @@ import { hoyLocal, haceUnMesLocal } from '../../utils/format';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { FileSpreadsheet } from 'lucide-react';
 
-const ReportModal = ({ isOpen, onClose, db, items }) => {
+const ReportModal = ({ isOpen, onClose, db, items, puestos }) => {
   const [start, setStart]     = useState(haceUnMesLocal());
   const [end, setEnd]         = useState(hoyLocal());
   const [format, setFormat]   = useState('xlsx');
@@ -24,7 +24,7 @@ const ReportModal = ({ isOpen, onClose, db, items }) => {
     }
     setRangeError('');
     await run(async () => {
-      const entries = await gatherPeriodEntries(db, items, start, end);
+      const entries = await gatherPeriodEntries(db, { items, puestos }, start, end);
       await exportPeriodReport(entries, start, end, format);
       setResult(entries.length);
     }, 'No se pudo generar el reporte. Verifica tu conexión o permisos.');
@@ -34,7 +34,7 @@ const ReportModal = ({ isOpen, onClose, db, items }) => {
     <Modal isOpen={isOpen} onClose={onClose} title="Generar reporte por periodo" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <p className="text-brand-slate text-sm">
-          Descarga todos los movimientos del inventario (altas, ediciones, bajas, notas) en el rango de fechas y formato que elijas.
+          Descarga los movimientos de equipos y puestos (altas, ediciones, bajas, mantenimientos, notas) en el rango de fechas y formato que elijas.
         </p>
         <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-3">
           <Field label="Desde" required>

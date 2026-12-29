@@ -25,6 +25,8 @@ export const COLUMNS = [
 // interpretar como inicio de fórmula, se le antepone un apóstrofe para que
 // quede como texto plano en vez de ejecutarse al abrir el archivo.
 const FORMULA_TRIGGER_RE = /^[=+\-@\t\r]/;
+// Lo contrario, al importar un archivo que salió de aquí
+const sinApostrofe = (s) => (/^'[=+\-@]/.test(s) ? s.slice(1) : s);
 export const sanitizeCell = (value) => {
   const str = (value ?? '').toString();
   return FORMULA_TRIGGER_RE.test(str) ? `'${str}` : str;
@@ -45,12 +47,24 @@ export const matchFromList = (value, list) => {
   return partial ?? null;
 };
 
-const excelDateToISO = (value) => {
+// "05/03/2025" escrito como texto es 5 de marzo (día/mes/año), no 3 de mayo.
+const isoSiExiste = (a, m, d) => {
+  const f = new Date(Date.UTC(a, m - 1, d));
+  return f.getUTCMonth() === m - 1 && f.getUTCDate() === d ? f.toISOString().split('T')[0] : '';
+};
+export const excelDateToISO = (value) => {
   if (value instanceof Date && !isNaN(value.getTime())) return value.toISOString().split('T')[0];
   const str = (value ?? '').toString().trim();
   if (!str) return '';
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ]|$)/.exec(str);
+  if (iso) return isoSiExiste(+iso[1], +iso[2], +iso[3]);
+  const dma = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/.exec(str);
+  if (dma) {
+    const [d, m, a] = [+dma[1], +dma[2], +dma[3] + (dma[3].length === 2 ? 2000 : 0)];
+    return isoSiExiste(a, m, d) || isoSiExiste(a, d, m); // 03/25/2025 solo puede ser mes/día
+  }
   const parsed = new Date(str);
-  if (!isNaN(parsed.getTime()) && /\d{4}/.test(str)) return parsed.toISOString().split('T')[0];
+  if (!isNaN(parsed.getTime()) && /\d{4}/.test(str)) return isoSiExiste(parsed.getFullYear(), parsed.getMonth() + 1, parsed.getDate());
   return '';
 };
 
@@ -131,16 +145,17 @@ export async function exportPeriodReport(entries, startDate, endDate, format = '
   const sorted = [...entries].sort((a, b) => b.timestamp.toMillis() - a.timestamp.toMillis());
   const rows = sorted.map(e => ({
     'Fecha':         e.timestamp?.toDate ? formatFechaHora(e.timestamp.toDate()) : '',
-    'Equipo':        e.equipoNombre ? sanitizeCell(e.equipoNombre) : '(equipo eliminado)',
+    'Equipo':        e.equipoNombre ? sanitizeCell(e.equipoNombre) : e.deEquipo ? '(equipo eliminado)' : '—',
     'N° Inventario': sanitizeCell(e.equipoInv ?? '—'),
+    'Puesto':        sanitizeCell(e.puestoNombre ?? ''),
     'Usuario':       sanitizeCell(e.user),
     'Acción':        sanitizeCell(e.action),
     'Cambios':       sanitizeCell(cambiosLegibles(e.changes).map(c => `${c.campo}: '${c.de}' → '${c.a}'`).join(' | ')),
   }));
 
   const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ Fecha: '', Equipo: 'Sin movimientos en este periodo', 'N° Inventario': '', Usuario: '', 'Acción': '', Cambios: '' }]);
-  ws['!cols'] = [{ wch: 20 }, { wch: 28 }, { wch: 16 }, { wch: 25 }, { wch: 40 }, { wch: 55 }];
+  const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ Fecha: '', Equipo: 'Sin movimientos en este periodo', 'N° Inventario': '', Puesto: '', Usuario: '', 'Acción': '', Cambios: '' }]);
+  ws['!cols'] = [{ wch: 20 }, { wch: 28 }, { wch: 16 }, { wch: 24 }, { wch: 25 }, { wch: 40 }, { wch: 55 }];
   XLSX.utils.book_append_sheet(wb, ws, 'Movimientos');
 
   const filename = `reporte_inventario_${startDate}_a_${endDate}.${format}`;
@@ -171,22 +186,25 @@ export function parseRow(row, index) {
   const errors = [];
   const warnings = [];
 
-  const nombre           = findField(row, 'nombre').toString().trim();
-  const numeroInventario = findField(row, 'numeroInventario').toString().trim();
-  const numeroSerial     = findField(row, 'numeroSerial').toString().trim();
-  const cargador         = findField(row, 'cargador').toString().trim().toUpperCase();
-  const personaEncargada = findField(row, 'personaEncargada').toString().trim();
-  const observaciones    = findField(row, 'observaciones').toString().trim();
+  const texto = (key) => sinApostrofe((findField(row, key) ?? '').toString().trim());
+  const nombre           = texto('nombre');
+  const numeroInventario = texto('numeroInventario');
+  const numeroSerial     = texto('numeroSerial');
+  const cargador         = texto('cargador').toUpperCase();
+  const personaEncargada = texto('personaEncargada');
+  const observaciones    = texto('observaciones');
 
   const rawCategoria = findField(row, 'categoria');
   let categoria = matchFromList(rawCategoria, CATEGORIAS);
+  const dados = categoria ? ['categoria'] : []; // columnas con un dato que sirve (ver utils/importar.js)
   if (!categoria) {
     categoria = 'Otros';
     if (rawCategoria) warnings.push(`Categoría "${rawCategoria}" no reconocida, se usó "Otros".`);
   }
 
   const rawEstado = findField(row, 'estado');
-  let estado = matchFromList(rawEstado, ESTADOS);
+  let estado = matchFromList(rawEstado, [...ESTADOS, 'De Baja']);
+  if (estado) dados.push('estado');
   if (!estado) {
     estado = 'Disponible';
     if (rawEstado) warnings.push(`Estado "${rawEstado}" no reconocido, se usó "Disponible".`);
@@ -194,6 +212,7 @@ export function parseRow(row, index) {
 
   const rawCondicion = findField(row, 'condicion');
   let condicion = matchFromList(rawCondicion, CONDICIONES);
+  if (condicion) dados.push('condicion');
   if (!condicion) {
     // Sin dato -> se asume "Usado" (más seguro que marcar como Nuevo algo que no se sabe).
     condicion = 'Usado';
@@ -203,12 +222,15 @@ export function parseRow(row, index) {
 
   const fechaIngreso = excelDateToISO(findField(row, 'fechaIngreso'));
 
+  if (cargador && CATEGORIAS_CON_CARGADOR.includes(categoria)) dados.push('cargador');
+  Object.entries({ nombre, numeroInventario, numeroSerial, fechaIngreso, personaEncargada, observaciones }).forEach(([k, v]) => { if (v) dados.push(k); });
+
   if (!nombre) errors.push('Falta el nombre.');
   if (!numeroInventario) errors.push('Falta el número de inventario.');
   if (!fechaIngreso) errors.push('Falta o es inválida la fecha de ingreso.');
 
   return {
-    _row: index + 2,
+    _row: index + 2, _dados: dados,
     nombre, categoria, estado, condicion, numeroInventario, numeroSerial,
     ...(cargador && CATEGORIAS_CON_CARGADOR.includes(categoria) ? { cargador } : {}),
     fechaIngreso, personaEncargada, observaciones,

@@ -92,7 +92,9 @@ export const quienAtiende = (t) => {
   const s = String(t?.tomadoPor ?? '').trim();
   if (!s) return '';
   if (!s.includes('@')) return s.split(/\s+/)[0];
-  const conNombre = [...(t.mensajes ?? [])].reverse().find(m => m.autor === 'ti' && m.nombre && !String(m.nombre).includes('@'));
+  // Si lo pasaron a otra persona, los mensajes de antes son de quien lo llevaba
+  const mensajes = t.mensajes ?? [];
+  const conNombre = mensajes.slice(mensajes.findLastIndex(m => m.reasignado) + 1).reverse().find(m => m.autor === 'ti' && m.nombre && !String(m.nombre).includes('@'));
   return conNombre ? String(conNombre.nombre).trim().split(/\s+/)[0] : s.split('@')[0];
 };
 
@@ -185,3 +187,17 @@ export const personasParaTicket = (usuarios, puestos) => {
   }
   return [...m.values()].sort((a, b) => (a.nombre || a.email).localeCompare(b.nombre || b.email, 'es'));
 };
+
+// ── De quién es y repetidos ──
+// Quien atiende se guarda por su nombre (o su correo, si no tiene).
+export const esMio = (t, user) => !!t.tomadoPor && t.tomadoPor === (user?.nombre || user?.email);
+
+// El ticket abierto que ya hay sobre un equipo (el más reciente), para no reportarlo dos veces.
+export const ticketRepetido = (tickets, equipoId) => (equipoId
+  ? tickets.filter(t => estaAbierto(t) && t.equipoId === equipoId).sort((a, b) => ms(b.creadoAt) - ms(a.creadoAt))[0] ?? null
+  : null);
+
+// A quién se le puede pasar un ticket: administradores activos, menos quien ya lo lleva.
+export const personasQueAtienden = (usuarios, actual) => [...new Set(usuarios
+  .filter(u => u.role === 'Administrador' && (u.active ?? true)).map(u => u.nombre || u.email).filter(n => n && n !== actual))]
+  .sort((a, b) => a.localeCompare(b, 'es'));

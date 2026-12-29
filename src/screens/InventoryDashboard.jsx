@@ -3,7 +3,7 @@ import { StatusDot, Initials, NewBadge, Dropdown, Spinner, EmptyState, Button, S
 import useToast from '../hooks/useToast';
 import { teclasRadio, tabRadio } from '../hooks/usePopover';
 import { coincide, camposEquipo } from '../utils/buscar';
-import { TrasladarModal } from '../components/puestos/PuestoModals';
+import { AsignarVariosModal, TrasladarModal } from '../components/puestos/PuestoModals';
 import {
   PlusCircle, ListChecks, ChevronRight, ChevronDown, X, Wrench, Search, Menu,
   Package, ArrowLeft, ArrowUp, ArrowDown, ChevronsUpDown,
@@ -18,6 +18,7 @@ import { CambiarEstadoModal, DeactivateModal, DeleteConfirmModal } from '../comp
 import useInventory   from '../hooks/useInventory';
 import usePuestos     from '../hooks/usePuestos';
 import useEncargados  from '../hooks/useEncargados';
+import { useTicketsPendientes } from '../hooks/useTickets';
 import { puedeAnadir } from '../utils/roles';
 import { STATUS_DOT } from '../config/constants';
 import { exportInventory, normalize } from '../utils/excel';
@@ -57,7 +58,7 @@ const TABLE_COLUMNS = [
 ];
 
 
-const STATUS_FILTERS = ['Activos', 'Disponible', 'En Uso', 'En Mantenimiento', 'Fuera de Servicio', { value: 'Detenidos', label: 'Mant. o fuera de servicio' }, 'De Baja', 'Todos'];
+const STATUS_FILTERS = ['Activos', 'Disponible', 'En Uso', 'En Mantenimiento', 'Fuera de Servicio', { value: 'Detenidos', label: 'Mant. o fuera de servicio' }, { value: 'Sin persona', label: 'En uso sin persona' }, 'De Baja', 'Todos'];
 
 // ── Fila de tabla (desktop) ──────────────────
 // `elegido`: true/false mientras se eligen varios; undefined = tocar abre la ficha.
@@ -70,7 +71,7 @@ const EquipoRow = ({ item, onAction, elegido, onElegir }) => (
         <CategoryIcon categoria={item.categoria} nombre={item.nombre} size={15} className="text-brand-gray flex-shrink-0" />
         {/* El clic sube a la fila; el botón es para teclado y lector de pantalla */}
         <button type="button" {...(elegido === undefined ? {} : { role: 'checkbox', 'aria-checked': elegido })}
-          aria-label={`${item.nombre}, ${item.numeroInventario || 'sin número'}${elegido === undefined ? '. Ver detalle' : ''}`} className="truncate text-left font-semibold rounded min-h-11 raton:min-h-0 -my-3 raton:my-0">{item.nombre}</button>
+          aria-label={`${item.nombre}, ${item.numeroInventario || 'sin número'}${elegido === undefined ? '. Ver detalle' : ''}`} className="line-clamp-2 break-words text-left font-semibold rounded min-h-11 raton:min-h-0 -my-3 raton:my-0">{item.nombre}</button>
       </div>
     </td>
     <td className="px-4 py-3 text-center">
@@ -79,7 +80,7 @@ const EquipoRow = ({ item, onAction, elegido, onElegir }) => (
         {item.condicion === 'Nuevo' && <NewBadge />}
       </div>
     </td>
-    <td className="px-4 py-3 text-brand-slate text-sm font-mono whitespace-nowrap">{item.numeroInventario}</td>
+    <td className="px-4 py-3 text-brand-slate text-sm font-mono"><span className="block w-max max-w-[180px] break-words">{item.numeroInventario}</span></td>
     <td className="px-4 py-3 text-brand-slate text-sm whitespace-nowrap">{item.categoria}</td>
     <td className="hidden lg:table-cell px-4 py-3 max-w-[220px]">
       <Initials name={item.personaEncargada} />
@@ -149,7 +150,7 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
   const isAdmin = user.role === 'Administrador';
   const anade = puedeAnadir(user.role);
   const { items, loading, saveItem, deleteItem, restoreItem, importItems, addNote, registrarEvento, completarCargadores } = useInventory(db, user);
-  const { puestos, archivados, loading: cargandoPuestos, trasladarEquipo, asignarEquipo, darDeBaja, cambiarEstado, anularRegistro } = usePuestos(db, user);
+  const { puestos, archivados, loading: cargandoPuestos, trasladarEquipo, asignarEquipo, asignarVarios, darDeBaja, cambiarEstado, anularRegistro } = usePuestos(db, user);
   const { show: showToast } = useToast();
   const searchRef = useRef(null);
   const inventarioRef = useRef(null);
@@ -262,6 +263,19 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
     avisarConDeshacer(estado === 'De Baja' ? `${quienes} dado${n === 1 ? '' : 's'} de baja` : `${quienes} en ${estado}`, deshacer, 'Se deshizo el cambio de estado');
   };
 
+  const handleAsignarVarios = async (destino, lista) => {
+    const deshacer = await asignarVarios(destino, lista);
+    closeModal();
+    setElegidos(null);
+    avisarConDeshacer(`${lista.length} equipo${lista.length === 1 ? '' : 's'} en ${destino.nombre}`, deshacer, 'Se deshizo el cambio de puesto');
+  };
+  const handleImportar = async ({ nuevos, actualizar }) => {
+    const deshacer = await importItems({ nuevos, actualizar });
+    setShowImport(false);
+    const partes = [nuevos.length && `${nuevos.length} creado${nuevos.length === 1 ? '' : 's'}`, actualizar.length && `${actualizar.length} actualizado${actualizar.length === 1 ? '' : 's'}`];
+    avisarConDeshacer(`Importación lista: ${partes.filter(Boolean).join(' y ')}`, deshacer, 'Se deshizo la importación');
+  };
+
   // El modal guarda una foto del equipo al abrirse; esto la refresca con
   // los datos en vivo de Firestore para que, ej., una nota nueva se vea
   // de inmediato en la trazabilidad sin tener que cerrar y reabrir.
@@ -269,6 +283,9 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
     () => (modal.data ? items.find(i => i.id === modal.data.id) ?? modal.data : null),
     [items, modal.data],
   );
+
+  // Al eliminar se avisa si alguien espera por ese equipo
+  const { tickets: ticketsAbiertos } = useTicketsPendientes(db, modal.type === 'delete');
 
   const stats = useMemo(() => {
     const activos = items.filter(i => i.estado !== 'De Baja');
@@ -325,7 +342,8 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
     return items.filter(item => {
       const catOk    = filterCategory === 'Todos' || item.categoria === filterCategory;
       const statusOk = filterStatus === 'Todos' ? true : filterStatus === 'Activos' ? item.estado !== 'De Baja'
-        : filterStatus === 'Detenidos' ? ['En Mantenimiento', 'Fuera de Servicio'].includes(item.estado) : item.estado === filterStatus;
+        : filterStatus === 'Detenidos' ? ['En Mantenimiento', 'Fuera de Servicio'].includes(item.estado)
+        : filterStatus === 'Sin persona' ? item.estado === 'En Uso' && !item.personaEncargada?.trim() : item.estado === filterStatus;
       const searchOk = coincide(searchTerm, camposEquipo(item, puestosPorId.get(item.puestoId)));
       return catOk && statusOk && searchOk;
     }).sort((a, b) => {
@@ -510,11 +528,11 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
                     const active   = sortConfig.key === key;
                     const SortIcon = active ? (sortConfig.direction === 'asc' ? ArrowUp : ArrowDown) : ChevronsUpDown;
                     return (
-                      <th key={key} className={`px-4 py-3.5 text-xs font-semibold text-brand-gray uppercase tracking-wider whitespace-nowrap ${center ? 'text-center' : ''} ${responsive ?? ''}`}>
+                      <th key={key} aria-sort={active ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : 'none'} className={`px-4 py-3.5 text-xs font-semibold text-brand-gray uppercase tracking-wider whitespace-nowrap ${center ? 'text-center' : ''} ${responsive ?? ''}`}>
                         <button type="button" onClick={() => toggleSort(key)}
                           className={`flex items-center gap-1 py-1.5 min-h-11 raton:min-h-0 -my-2.5 raton:-my-1.5 hover:text-brand-ink transition-colors ${center ? 'mx-auto' : ''} ${active ? 'text-brand-ink' : ''}`}>
                           {label}
-                          <SortIcon size={12} className={active ? 'text-brand-ember' : 'text-brand-gray/50'} />
+                          <SortIcon size={12} className={active ? 'text-brand-ember' : 'text-brand-gray'} aria-hidden="true" />
                         </button>
                       </th>
                     );
@@ -556,9 +574,13 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
       {/* Barra de la selección: siempre a la vista (en celular, sobre las pestañas) */}
       {elegidos && !showMosaic && (
         <div data-barra-seleccion className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] bajo:bottom-14 lg:bottom-4 z-20 flex justify-center px-4 pb-2 animate-reveal">
-          <div className="flex items-center gap-4 bg-brand-ink text-white rounded-2xl shadow-xl pl-5 pr-2 py-2">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 bg-brand-ink text-white rounded-2xl shadow-xl pl-5 pr-2 max-[430px]:pl-2 py-2">
             <p role="status" className="text-sm tabular-nums whitespace-nowrap">{listaElegidos.length} elegido{listaElegidos.length === 1 ? '' : 's'}</p>
-            <Button size="sm" disabled={listaElegidos.length === 0} onClick={() => openModal('estado')}>Cambiar estado</Button>
+            <div className="flex items-center gap-2">
+              <button type="button" disabled={listaElegidos.length === 0} onClick={() => openModal('asignar')}
+                className="px-3 py-2 min-h-11 raton:min-h-0 text-xs font-medium text-white whitespace-nowrap rounded-xl vidrio-oscuro transition disabled:opacity-60 disabled:cursor-not-allowed">Asignar a puesto</button>
+              <Button size="sm" disabled={listaElegidos.length === 0} onClick={() => openModal('estado')} className="whitespace-nowrap">Cambiar estado</Button>
+            </div>
           </div>
         </div>
       )}
@@ -580,10 +602,12 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
       <DeactivateModal isOpen={modal.type === 'deactivate'} onClose={volverAFicha} onDeactivate={handleDeactivate}
         item={modal.type === 'deactivate' ? liveModalData : null} puesto={modal.type === 'deactivate' ? puestoDe(liveModalData) : null} />
       <CambiarEstadoModal isOpen={modal.type === 'estado'} onClose={closeModal} lista={listaElegidos} onConfirm={handleCambiarEstado} />
-      <DeleteConfirmModal isOpen={modal.type === 'delete'} onClose={volverAFicha} onConfirm={handleDelete} itemName={modal.data?.nombre} />
+      <AsignarVariosModal isOpen={modal.type === 'asignar'} onClose={closeModal} lista={listaElegidos} puestos={puestos} onConfirm={handleAsignarVarios} />
+      <DeleteConfirmModal isOpen={modal.type === 'delete'} onClose={volverAFicha} onConfirm={handleDelete} itemName={modal.data?.nombre}
+        puesto={puestoDe(liveModalData)} tickets={ticketsAbiertos.filter(t => modal.data && t.equipoId === modal.data.id)} />
       {isAdmin && (<>
-        <ImportModal isOpen={showImport} onClose={() => setShowImport(false)} items={items} onImport={importItems} />
-        <ReportModal isOpen={showReport} onClose={() => setShowReport(false)} db={db} items={items} />
+        <ImportModal isOpen={showImport} onClose={() => setShowImport(false)} items={items} onImport={handleImportar} />
+        <ReportModal isOpen={showReport} onClose={() => setShowReport(false)} db={db} items={items} puestos={[...puestos, ...archivados]} />
         <CargadoresModal isOpen={showCargadores} onClose={() => setShowCargadores(false)} items={items}
           onConfirm={async (lista) => { const n = await completarCargadores(lista); showToast(`${n} cargador${n === 1 ? '' : 'es'} guardado${n === 1 ? '' : 's'} en su casilla`); }} />
       </>)}

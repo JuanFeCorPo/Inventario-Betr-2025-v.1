@@ -8,8 +8,9 @@
 import { useState, useEffect } from 'react';
 import {
   collection, doc, getDoc, getDocs, addDoc, updateDoc, deleteDoc, deleteField, setDoc,
-  onSnapshot, query, Timestamp, writeBatch,
+  query, Timestamp, writeBatch,
 } from 'firebase/firestore';
+import { escuchar } from './useConexion';
 import { EQUIPOS_PATH, EQUIPOS_ELIMINADOS_PATH } from '../config/firebase';
 import { formatFecha, fechaDeISO, diaDeTimestamp, isoDeTimestamp } from '../utils/format';
 import { vaEnCronograma } from '../utils/maintenance';
@@ -22,17 +23,12 @@ const useInventory = (db, user) => {
 
   // ── Suscripción en tiempo real ───────────────
   useEffect(() => {
-    if (!db) return;
+    if (!db) return undefined;
     const q = query(collection(db, EQUIPOS_PATH));
-    const unsub = onSnapshot(
-      q,
-      snapshot => {
-        setItems(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
-        setLoading(false);
-      },
-      () => setLoading(false),
-    );
-    return unsub;
+    return escuchar(q, snapshot => {
+      setItems(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+      setLoading(false);
+    });
   }, [db]);
 
   // ── Crear / Editar equipo ────────────────────
@@ -163,26 +159,50 @@ const useInventory = (db, user) => {
     return lista.length;
   };
 
-  // ── Importar en lote desde Excel ─────────────
-  const importItems = async (rows) => {
-    const BATCH_SIZE = 200; // cada fila implica 2 escrituras (equipo + historial); margen bajo el límite de 500/lote
-    for (let i = 0; i < rows.length; i += BATCH_SIZE) {
-      const batch = writeBatch(db);
-      rows.slice(i, i + BATCH_SIZE).forEach(row => {
-        const ref = doc(collection(db, EQUIPOS_PATH));
-        batch.set(ref, {
-          ...row,
-          fechaIngreso: Timestamp.fromDate(fechaDeISO(row.fechaIngreso)),
-          addedBy: user.uid,
-          addedByEmail: user.email,
-          createdAt: Timestamp.now(),
-          estadoDesde: Timestamp.now(),
-        });
-        const historialRef = doc(collection(db, EQUIPOS_PATH, ref.id, HISTORIAL));
-        batch.set(historialRef, { timestamp: Timestamp.now(), user: user.email, action: 'Equipo importado desde Excel.' });
+  // ── Importar desde Excel ─────────────────────
+  // `nuevos`: filas para crear. `actualizar`: [{ existente, cambios }] (ver utils/importar.js).
+  // Va por lotes: si uno falla, los anteriores quedan guardados y ya salen como existentes al reintentar.
+  // Devuelve Deshacer.
+  const importItems = async ({ nuevos, actualizar }) => {
+    const LOTE = 200; // 2 escrituras por fila (equipo + historial); Firestore admite 500 por lote
+    const enLotes = async (lista, escribir) => {
+      for (let i = 0; i < lista.length; i += LOTE) {
+        const batch = writeBatch(db);
+        lista.slice(i, i + LOTE).forEach(x => escribir(batch, x));
+        await batch.commit();
+      }
+    };
+    const log = (batch, id, entry) => {
+      const ref = doc(collection(db, EQUIPOS_PATH, id, HISTORIAL));
+      batch.set(ref, { timestamp: Timestamp.now(), user: user.email, ...entry });
+      return ref;
+    };
+    const valor = (k, v) => (k === 'fechaIngreso' ? Timestamp.fromDate(fechaDeISO(v)) : v);
+    const creados = [];
+    await enLotes(nuevos, (batch, fila) => {
+      const ref = doc(collection(db, EQUIPOS_PATH));
+      batch.set(ref, {
+        ...fila, fechaIngreso: valor('fechaIngreso', fila.fechaIngreso),
+        addedBy: user.uid, addedByEmail: user.email, createdAt: Timestamp.now(), estadoDesde: Timestamp.now(),
       });
-      await batch.commit();
-    }
+      creados.push([ref, log(batch, ref.id, { action: 'Equipo importado desde Excel.' })]);
+    });
+    await enLotes(actualizar, (batch, { existente, cambios }) => {
+      batch.update(doc(db, EQUIPOS_PATH, existente.id), {
+        ...Object.fromEntries(cambios.map(c => [c.field, valor(c.field, c.to)])),
+        ...(cambios.some(c => c.field === 'estado') ? { estadoDesde: Timestamp.now() } : {}),
+      });
+      log(batch, existente.id, { action: 'Equipo actualizado desde Excel.', changes: cambios });
+    });
+    return async () => {
+      await enLotes(creados, (batch, refs) => refs.forEach(r => batch.delete(r)));
+      await enLotes(actualizar, (batch, { existente, cambios }) => {
+        const campos = cambios.map(c => c.field);
+        if (campos.includes('estado')) campos.push('estadoDesde');
+        batch.update(doc(db, EQUIPOS_PATH, existente.id), Object.fromEntries(campos.map(k => [k, existente[k] ?? deleteField()])));
+        log(batch, existente.id, { action: 'Se deshizo: actualizar desde Excel.' });
+      });
+    };
   };
 
   // ── Eliminar (queda registro en equipos_eliminados) ──

@@ -34,7 +34,7 @@ const TiraCasillas = ({ equipos }) => {
         const lleno = por[c.key].length > 0;
         return (
           <span key={c.key} title={lleno ? `${c.label}: ${por[c.key].map(e => e.numeroInventario || e.nombre).join(', ')}` : `Sin ${c.label.toLowerCase()}`}
-            className={`w-6 h-6 flex items-center justify-center rounded-md ${lleno ? 'bg-brand-bg text-brand-ink' : 'border border-dashed border-brand-border text-brand-gray/50'}`}>
+            className={`w-6 h-6 flex items-center justify-center rounded-md ${lleno ? 'bg-brand-bg text-brand-ink' : 'border border-dashed border-brand-border text-brand-gray'}`}>
             <Icon size={13} />
           </span>
         );

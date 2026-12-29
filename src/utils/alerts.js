@@ -81,7 +81,7 @@ export function computeAlerts(items) {
       severity: 'medium',
       message: `${sinResponsable} equipo${sinResponsable !== 1 ? 's' : ''} en uso sin persona a cargo asignada.`,
       filterCategory: 'Todos',
-      filterStatus: 'En Uso',
+      filterStatus: 'Sin persona', // En Uso y sin encargado (ver InventoryDashboard)
     });
   }
 

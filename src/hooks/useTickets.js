@@ -8,8 +8,9 @@
 
 import { useEffect, useState } from 'react';
 import {
-  collection, doc, getDoc, onSnapshot, query, where, Timestamp, writeBatch, arrayUnion, serverTimestamp,
+  collection, doc, getDoc, query, where, Timestamp, writeBatch, arrayUnion, serverTimestamp,
 } from 'firebase/firestore';
+import { escuchar } from './useConexion';
 import { TICKETS_PATH, PUESTOS_PATH, EQUIPOS_PATH } from '../config/firebase';
 import { codigoTicket, tituloTicket } from '../utils/tickets';
 import { partirBase64, unirPartes, base64ABlob } from '../utils/adjuntos';
@@ -62,9 +63,7 @@ export const useTicketsTI = (db, user) => {
 
   useEffect(() => {
     if (!db) return undefined;
-    return onSnapshot(collection(db, TICKETS_PATH),
-      snap => { setTickets(conId(snap)); setLoading(false); },
-      () => setLoading(false));
+    return escuchar(collection(db, TICKETS_PATH), snap => { setTickets(conId(snap)); setLoading(false); });
   }, [db]);
 
   const yo = () => user.nombre || user.email;
@@ -73,6 +72,10 @@ export const useTicketsTI = (db, user) => {
   const equipoLog = (batch, equipoId, action, extra = {}) =>
     batch.set(doc(collection(db, EQUIPOS_PATH, equipoId, HISTORIAL)), { timestamp: now(), user: user.email, action, ...extra });
 
+  // El equipo pudo eliminarse después del reporte: el ticket se atiende igual, sin tocar el equipo.
+  const equipoSigue = async (t) => !!t.equipoId && (await getDoc(doc(db, EQUIPOS_PATH, t.equipoId))).exists();
+  const SIN_EQUIPO = 'Ese equipo ya no está en el inventario.';
+
   const marcarVisto = async (t) => {
     if (t.vistoPorTI === false) {
       const b = writeBatch(db); b.update(ref(t), { vistoPorTI: true }); await b.commit();
@@ -80,14 +83,15 @@ export const useTicketsTI = (db, user) => {
   };
 
   // Tomar: pasa a "En proceso". Si el problema es de un equipo, puede ir a mantenimiento.
-  const tomar = async (t, { mantenimiento = false, texto = '' } = {}) => {
+  const tomar = async (t, { mantenimiento: pide = false, texto = '' } = {}) => {
+    const mantenimiento = pide && await equipoSigue(t);
     const b = writeBatch(db);
     b.update(ref(t), {
       estado: 'en_proceso', tomadoPor: yo(), actualizado: now(), vistoPorTI: true, vistoPorColaborador: false,
-      ...(mantenimiento && t.equipoId ? { equipoEnMantenimiento: true } : {}),
+      ...(mantenimiento ? { equipoEnMantenimiento: true } : {}),
       ...(texto.trim() ? { mensajes: arrayUnion(mensaje(texto)) } : {}),
     });
-    if (mantenimiento && t.equipoId) {
+    if (mantenimiento) {
       b.update(doc(db, EQUIPOS_PATH, t.equipoId), { estado: 'En Mantenimiento', estadoDesde: now() });
       equipoLog(b, t.equipoId, `En mantenimiento por el ticket ${t.codigo} (${t.creadoPor?.nombre ?? ''}).`);
     }
@@ -96,6 +100,7 @@ export const useTicketsTI = (db, user) => {
 
   // El equipo de un ticket ya tomado se va a mantenimiento.
   const aMantenimiento = async (t) => {
+    if (!await equipoSigue(t)) throw Object.assign(new Error(SIN_EQUIPO), { paraPersona: SIN_EQUIPO });
     const b = writeBatch(db);
     b.update(ref(t), { equipoEnMantenimiento: true });
     b.update(doc(db, EQUIPOS_PATH, t.equipoId), { estado: 'En Mantenimiento', estadoDesde: now() });
@@ -107,6 +112,16 @@ export const useTicketsTI = (db, user) => {
   const crearPor = (persona, datos, tomarlo) => escribirTicket(db, {
     ...datos, persona: { uid: persona.uid ?? null, email: persona.email ?? '', nombre: persona.nombre ?? '' },
   }, { registradoPor: yo(), vistoPorTI: true, vistoPorColaborador: false, ...(tomarlo ? { estado: 'en_proceso', tomadoPor: yo() } : {}) });
+
+  // Pasarlo a otra persona de T.I. (o tomarlo uno mismo): quien reportó ve quién lo lleva ahora.
+  const reasignar = async (t, nombre) => {
+    const b = writeBatch(db);
+    b.update(ref(t), {
+      estado: 'en_proceso', tomadoPor: nombre, actualizado: now(), vistoPorTI: true, vistoPorColaborador: false,
+      mensajes: arrayUnion({ ...mensaje(`${nombre} sigue con tu ticket.`), reasignado: true }),
+    });
+    await b.commit();
+  };
 
   // Responder un ticket sin atender también lo toma: la persona ve quién lo lleva.
   const responder = async (t, texto, archivos = []) => {
@@ -120,6 +135,7 @@ export const useTicketsTI = (db, user) => {
   // Resolver: cierra la solicitud y (si se pide) la registra en la hoja de vida del puesto.
   const resolver = async (t, { solucion, registrarEnHoja = true, estadoEquipo = 'En Uso' }) => {
     const sol = solucion.trim();
+    const conEquipo = await equipoSigue(t);
     const enHoja = registrarEnHoja && !!t.puestoId;
     // Reabierto: el reporte ya está en la hoja, solo se agrega el arreglo nuevo
     const yaReportado = t.enHoja ?? !!t.resueltoAt;
@@ -136,7 +152,7 @@ export const useTicketsTI = (db, user) => {
       if (!yaReportado) log({ tipo: 'novedad', fecha: t.creadoAt ?? now(), descripcion: `${tituloTicket(t)}: ${t.descripcion} (ticket ${t.codigo})`, reporta: t.creadoPor?.nombre || t.creadoPor?.email || '' });
       log({ tipo: 'correctivo', fecha: now(), descripcion: sol, ...(t.equipoId ? { equipoId: t.equipoId } : {}) });
     }
-    if (t.equipoId) {
+    if (conEquipo) {
       if (t.equipoEnMantenimiento) b.update(doc(db, EQUIPOS_PATH, t.equipoId), { estado: estadoEquipo, estadoDesde: now() });
       equipoLog(b, t.equipoId, `Mantenimiento correctivo (ticket ${t.codigo}).\n${sol}`,
         { tipo: 'correctivo', fecha: now(), descripcion: sol, responsable: yo() });
@@ -153,7 +169,7 @@ export const useTicketsTI = (db, user) => {
     await b.commit();
   };
 
-  return { tickets, loading, marcarVisto, tomar, aMantenimiento, crearPor, responder, resolver, reabrir };
+  return { tickets, loading, marcarVisto, tomar, aMantenimiento, crearPor, reasignar, responder, resolver, reabrir };
 };
 
 // Todos los tickets, también los resueltos (buscador global): se leen al usarlo por primera vez.
@@ -161,7 +177,7 @@ export const useTicketsTodos = (db, activo) => {
   const [tickets, setTickets] = useState(null);
   useEffect(() => {
     if (!db || !activo) return undefined;
-    return onSnapshot(collection(db, TICKETS_PATH), snap => setTickets(conId(snap)), () => setTickets(null));
+    return escuchar(collection(db, TICKETS_PATH), snap => setTickets(conId(snap)));
   }, [db, activo]);
   return tickets;
 };
@@ -173,8 +189,8 @@ export const useTicketsPendientes = (db, activo = true) => {
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     if (!db || !activo) return undefined;
-    return onSnapshot(query(collection(db, TICKETS_PATH), where('estado', 'in', ['recibido', 'en_proceso'])),
-      snap => { setTickets(conId(snap)); setLoading(false); }, () => { setTickets([]); setLoading(false); });
+    return escuchar(query(collection(db, TICKETS_PATH), where('estado', 'in', ['recibido', 'en_proceso'])),
+      snap => { setTickets(conId(snap)); setLoading(false); });
   }, [db, activo]);
   return { tickets, loading };
 };
@@ -189,19 +205,17 @@ export const useMiPuesto = (db, user) => {
 
   useEffect(() => {
     if (!db || !correo) return undefined;
-    return onSnapshot(query(collection(db, PUESTOS_PATH), where('correos', 'array-contains', correo)),
-      snap => { setPuestos(conId(snap).filter(p => !p.eliminado && !p.archivado)); setLoading(false); },
-      () => { setPuestos([]); setLoading(false); });
+    return escuchar(query(collection(db, PUESTOS_PATH), where('correos', 'array-contains', correo)),
+      snap => { setPuestos(conId(snap).filter(p => !p.eliminado && !p.archivado)); setLoading(false); });
   }, [db, correo]);
 
   const ids = puestos.map(p => p.id).join('|');
   useEffect(() => {
     if (!db || !ids) { setEquipos({}); return undefined; }
     // Una consulta por puesto: las reglas solo dejan leer equipos de un puesto propio
-    const unsubs = ids.split('|').map(id => onSnapshot(
+    const unsubs = ids.split('|').map(id => escuchar(
       query(collection(db, EQUIPOS_PATH), where('puestoId', '==', id)),
       snap => setEquipos(prev => ({ ...prev, [id]: conId(snap).filter(e => e.estado !== 'De Baja') })),
-      () => setEquipos(prev => ({ ...prev, [id]: [] })),
     ));
     return () => unsubs.forEach(u => u());
   }, [db, ids]);
@@ -215,9 +229,8 @@ export const useMisTickets = (db, user) => {
 
   useEffect(() => {
     if (!db || !user?.uid) return undefined;
-    return onSnapshot(query(collection(db, TICKETS_PATH), where('creadoPor.uid', '==', user.uid)),
-      snap => { setTickets(conId(snap)); setLoading(false); },
-      () => setLoading(false));
+    return escuchar(query(collection(db, TICKETS_PATH), where('creadoPor.uid', '==', user.uid)),
+      snap => { setTickets(conId(snap)); setLoading(false); });
   }, [db, user?.uid]);
 
   const yo = { uid: user?.uid, email: (user?.email ?? '').toLowerCase(), nombre: user?.nombre || user?.displayName || '' };

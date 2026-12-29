@@ -1,189 +1,149 @@
-import { useState } from 'react';
-import { Modal, Button, FormError, FormActions } from '../ui';
+// Importar desde Excel: se elige el archivo y, antes de guardar, se ve qué va a pasar con cada fila.
+// Los equipos que ya existen no se duplican: se dejan igual o, si se pide, se actualizan.
+import { useMemo, useState } from 'react';
+import { Modal, Button, BotonCancelar, FormError, FormActions, Spinner } from '../ui';
 import { parseInventoryExcel } from '../../utils/excel';
-import { Upload, AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react';
+import { clasificarFilas } from '../../utils/importar';
+import useAsyncAction from '../../hooks/useAsyncAction';
+import { Upload, AlertTriangle, CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
 
-const withDuplicateFlags = (rows, existingItems) => {
-  const seenInv    = new Set();
-  const seenSerial = new Set();
-  return rows.map(row => {
-    const warnings = [...row.warnings];
-    const invNorm    = row.numeroInventario.toLowerCase();
-    const serialNorm = row.numeroSerial.toLowerCase();
+const s = (n) => (n === 1 ? '' : 's');
+const ORDEN = { nuevo: 0, cambia: 1, error: 2 };
 
-    if (invNorm) {
-      const dup = existingItems.find(i => i.numeroInventario?.trim().toLowerCase() === invNorm);
-      if (dup) warnings.push(`N° de inventario ya existe (${dup.nombre}).`);
-      if (seenInv.has(invNorm)) warnings.push('N° de inventario repetido en este archivo.');
-      seenInv.add(invNorm);
-    }
-    if (serialNorm) {
-      const dup = existingItems.find(i => i.numeroSerial?.trim().toLowerCase() === serialNorm);
-      if (dup) warnings.push(`N° de serial ya existe (${dup.nombre}).`);
-      if (seenSerial.has(serialNorm)) warnings.push('N° de serial repetido en este archivo.');
-      seenSerial.add(serialNorm);
-    }
-    return { ...row, warnings };
-  });
+const Resumen = ({ icon: Icon, cls, children }) => (
+  <li className={`flex items-start gap-1.5 text-sm ${cls}`}><Icon size={15} className="mt-0.5 flex-shrink-0" aria-hidden="true" /><span>{children}</span></li>
+);
+
+const Fila = ({ fila, elegida, onElegir }) => {
+  const { tipo, existente } = fila;
+  const nombre = fila.nombre || existente?.nombre || 'Sin nombre';
+  return (
+    <li className={tipo === 'error' ? 'bg-rose-50/60' : elegida ? 'bg-brand-orange/5' : ''}>
+      <label className={`flex items-start gap-3 px-3.5 py-3 ${tipo === 'error' ? '' : 'cursor-pointer hover:bg-brand-bg/60'}`}>
+        {tipo === 'error'
+          ? <XCircle size={16} className="mt-0.5 text-rose-700 flex-shrink-0" aria-hidden="true" />
+          : <input type="checkbox" checked={elegida} onChange={onElegir} className="mt-0.5 w-4 h-4 rounded border-brand-border flex-shrink-0" />}
+        <span className="min-w-0 flex-1 text-sm">
+          <span className="flex flex-wrap items-baseline gap-x-2">
+            <span className="font-semibold text-brand-ink break-words min-w-0">{nombre}</span>
+            <span className="font-mono text-xs text-brand-slate [overflow-wrap:anywhere]">{fila.numeroInventario || existente?.numeroInventario || 'Sin Nº'}</span>
+          </span>
+          {tipo === 'nuevo' && <span className="block text-xs text-brand-slate">Nuevo · {fila.categoria} · {fila.estado} · ingreso {fila.fechaIngreso}</span>}
+          {tipo === 'cambia' && fila.legibles.map(c => (
+            <span key={c.campo} className="block text-xs text-brand-slate [overflow-wrap:anywhere]">{c.campo}: <span className="line-through">{c.de || 'vacío'}</span> → <b className="font-semibold text-brand-ink">{c.a}</b></span>
+          ))}
+          {fila.errors.map(e => <span key={e} className="block text-xs text-rose-700">{e}</span>)}
+          {fila.warnings.map(w => <span key={w} className="flex items-start gap-1 text-xs text-amber-800"><AlertTriangle size={11} className="mt-0.5 flex-shrink-0" aria-hidden="true" />{w}</span>)}
+        </span>
+        <span className="text-xs text-brand-gray whitespace-nowrap">Fila {fila._row}</span>
+      </label>
+    </li>
+  );
 };
 
 const ImportModal = ({ isOpen, onClose, items, onImport }) => {
-  const [step, setStep]     = useState('upload'); // upload | preview | importing | done
-  const [rows, setRows]     = useState([]);
-  const [selected, setSelected] = useState(new Set());
+  const [leidas, setLeidas] = useState(null); // filas del archivo, o null
+  const [elegidas, setElegidas] = useState(new Set());
   const [fileError, setFileError] = useState('');
-  const [importedCount, setImportedCount] = useState(0);
+  const [leyendo, setLeyendo] = useState(false);
+  const { busy, error, run, reset } = useAsyncAction();
 
-  const reset = () => { setStep('upload'); setRows([]); setSelected(new Set()); setFileError(''); setImportedCount(0); };
-  const handleClose = () => { reset(); onClose(); };
+  // Se compara siempre con el inventario de ahora: si un intento guardó una parte, esas filas ya salen como iguales
+  const filas = useMemo(() => (leidas ? clasificarFilas(leidas, items) : []), [leidas, items]);
+  const de = (tipo) => filas.filter(f => f.tipo === tipo);
+  const cambian = de('cambia');
+  const iguales = de('igual').length;
+  const errores = de('error').length;
+  const nuevos = de('nuevo');
+  const porCrear = nuevos.filter(f => elegidas.has(f._row));
+  const porActualizar = cambian.filter(f => elegidas.has(f._row));
+  const total = porCrear.length + porActualizar.length;
+  const visibles = filas.filter(f => f.tipo !== 'igual').sort((a, b) => ORDEN[a.tipo] - ORDEN[b.tipo] || a._row - b._row);
+
+  const limpiar = () => { setLeidas(null); setElegidas(new Set()); setFileError(''); reset(); };
+  const cerrar = () => { limpiar(); onClose(); };
 
   const handleFile = async (e) => {
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
     setFileError('');
+    setLeyendo(true);
     try {
-      const parsed = withDuplicateFlags(await parseInventoryExcel(file), items);
-      setRows(parsed);
-      setSelected(new Set(parsed.filter(r => r.errors.length === 0).map(r => r._row)));
-      setStep('preview');
+      const parsed = await parseInventoryExcel(file);
+      setElegidas(new Set(clasificarFilas(parsed, items).filter(f => f.tipo === 'nuevo').map(f => f._row)));
+      setLeidas(parsed);
     } catch (err) {
       setFileError(err.message);
     } finally {
-      e.target.value = '';
+      input.value = '';
+      setLeyendo(false);
     }
   };
 
-  const toggleRow = (row) => {
-    if (row.errors.length > 0) return;
-    setSelected(prev => {
-      const next = new Set(prev);
-      next.has(row._row) ? next.delete(row._row) : next.add(row._row);
-      return next;
-    });
-  };
+  const marcar = (lista, si) => setElegidas(prev => {
+    const next = new Set(prev);
+    lista.forEach(f => (si ? next.add(f._row) : next.delete(f._row)));
+    return next;
+  });
+  const todosCambian = cambian.length > 0 && porActualizar.length === cambian.length;
 
   const handleConfirm = async () => {
-    setStep('importing');
-    setFileError('');
-    const toImport = rows.filter(r => selected.has(r._row))
-      .map(({ errors, warnings, _row, ...data }) => data);
-    try {
-      await onImport(toImport);
-      setImportedCount(toImport.length);
-      setStep('done');
-    } catch (err) {
-      // Antes el modal se quedaba en "Importando…" para siempre; ahora vuelve a la vista previa con el error
-      console.error(err);
-      setFileError('No se pudo importar. Revisa tu conexión o tus permisos e inténtalo de nuevo.');
-      setStep('preview');
-    }
+    const datos = {
+      nuevos: porCrear.map(({ errors, warnings, _row, _dados, cambios, existente, tipo, legibles, ...fila }) => fila),
+      actualizar: porActualizar.map(({ existente, cambios }) => ({ existente, cambios })),
+    };
+    if (await run(() => onImport(datos), 'No se pudo importar todo. Revisa tu conexión e inténtalo de nuevo: lo que ya se guardó no se repite.')) limpiar();
   };
 
-  const selectableRows = rows.filter(r => r.errors.length === 0);
-  const allSelected = selectableRows.length > 0 && selectableRows.every(r => selected.has(r._row));
-  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(selectableRows.map(r => r._row)));
-
-  const validCount   = rows.filter(r => r.errors.length === 0).length;
-  const invalidCount = rows.length - validCount;
+  const textoBoton = [porCrear.length && `Crear ${porCrear.length}`, porActualizar.length && `${porCrear.length ? 'actualizar' : 'Actualizar'} ${porActualizar.length}`].filter(Boolean).join(' y ') || 'Importar';
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Importar inventario desde Excel" size="lg">
-      {step === 'upload' && (
+    <Modal isOpen={isOpen} onClose={cerrar} sucio={!!leidas && total > 0} title="Importar inventario desde Excel" size="lg">
+      {!leidas ? (
         <div className="space-y-4">
           <p className="text-brand-slate text-sm">
-            Sube un archivo Excel (.xlsx) con tu inventario. Puedes usar el botón <span className="font-medium text-brand-ink">Exportar</span> primero
-            para descargar una plantilla con las columnas y valores válidos de categoría/estado.
+            Sube un archivo Excel con tu inventario. Para tener las columnas correctas, descárgalo primero con <span className="font-medium text-brand-ink">Exportar</span> y edítalo.
+            Antes de guardar verás qué se crea y qué cambia.
           </p>
-          <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-brand-border rounded-xl py-10 cursor-pointer hover:border-brand-orange/50 hover:bg-brand-bg/50 transition">
-            <Upload size={28} className="text-brand-gray" />
-            <span className="text-sm text-brand-slate">Haz clic para seleccionar un archivo .xlsx</span>
-            <input type="file" accept=".xlsx,.xls" className="hidden" onChange={handleFile} />
+          <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-brand-border rounded-xl py-10 px-4 text-center cursor-pointer hover:border-brand-orange/50 hover:bg-brand-bg/50 focus-within:ring-2 focus-within:ring-[#B86E00] transition">
+            {leyendo ? <Spinner /> : <Upload size={28} className="text-brand-gray" aria-hidden="true" />}
+            <span className="text-sm text-brand-slate">{leyendo ? 'Leyendo el archivo…' : 'Elegir un archivo .xlsx'}</span>
+            <input type="file" accept=".xlsx,.xls" className="sr-only" disabled={leyendo} onChange={handleFile} />
           </label>
           <FormError>{fileError}</FormError>
-          <FormActions>
-            <Button variant="secondary" onClick={handleClose}>Cancelar</Button>
-          </FormActions>
+          <FormActions><BotonCancelar /></FormActions>
         </div>
-      )}
-
-      {step === 'preview' && (
+      ) : (
         <div className="space-y-4">
-          <div className="flex items-center gap-4 text-sm">
-            <span className="flex items-center gap-1.5 text-emerald-600"><CheckCircle2 size={15} /> {validCount} listos</span>
-            {invalidCount > 0 && (
-              <span className="flex items-center gap-1.5 text-rose-600"><XCircle size={15} /> {invalidCount} con errores (no se importarán)</span>
-            )}
-            <span className="text-brand-gray ml-auto">{selected.size} seleccionados</span>
-          </div>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5">
+            <Resumen icon={CheckCircle2} cls="text-emerald-700">{nuevos.length} nuevo{s(nuevos.length)} para crear</Resumen>
+            {cambian.length > 0 && <Resumen icon={RefreshCw} cls="text-brand-ink">{cambian.length} ya existe{cambian.length === 1 ? '' : 'n'} y trae{cambian.length === 1 ? '' : 'n'} datos distintos</Resumen>}
+            {iguales > 0 && <Resumen icon={CheckCircle2} cls="text-brand-slate">{iguales} ya existe{iguales === 1 ? '' : 'n'} y {iguales === 1 ? 'está igual' : 'están iguales'}: no se {iguales === 1 ? 'toca' : 'tocan'}</Resumen>}
+            {errores > 0 && <Resumen icon={XCircle} cls="text-rose-700">{errores} no se puede{errores === 1 ? '' : 'n'} importar</Resumen>}
+          </ul>
 
-          <div className="max-h-[50vh] overflow-auto border border-brand-border rounded-xl">
-            <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-brand-bg">
-                <tr>
-                  <th className="px-3 py-2">
-                    <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={selectableRows.length === 0}
-                      aria-label="Seleccionar todas las filas válidas" title="Seleccionar todas las filas válidas" />
-                  </th>
-                  <th className="px-3 py-2">Fila</th>
-                  <th className="px-3 py-2">Nombre</th>
-                  <th className="px-3 py-2">Categoría</th>
-                  <th className="px-3 py-2">Estado</th>
-                  <th className="px-3 py-2">Condición</th>
-                  <th className="px-3 py-2">N° Inv.</th>
-                  <th className="px-3 py-2">Fecha</th>
-                  <th className="px-3 py-2">Notas</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-brand-border">
-                {rows.map(row => (
-                  <tr key={row._row} className={row.errors.length > 0 ? 'bg-rose-50/50' : row.warnings.length > 0 ? 'bg-amber-50/50' : ''}>
-                    <td className="px-3 py-2">
-                      <input type="checkbox" checked={selected.has(row._row)} disabled={row.errors.length > 0}
-                        onChange={() => toggleRow(row)} aria-label={`Seleccionar la fila ${row._row}`} />
-                    </td>
-                    <td className="px-3 py-2 text-brand-gray">{row._row}</td>
-                    <td className="px-3 py-2 text-brand-ink font-medium">{row.nombre || '—'}</td>
-                    <td className="px-3 py-2 text-brand-slate">{row.categoria}</td>
-                    <td className="px-3 py-2 text-brand-slate">{row.estado}</td>
-                    <td className="px-3 py-2 text-brand-slate">{row.condicion}</td>
-                    <td className="px-3 py-2 text-brand-slate font-mono">{row.numeroInventario || '—'}</td>
-                    <td className="px-3 py-2 text-brand-slate">{row.fechaIngreso || '—'}</td>
-                    <td className="px-3 py-2">
-                      {row.errors.map((e, i) => (
-                        <div key={i} className="flex items-center gap-1 text-rose-700"><XCircle size={11} className="flex-shrink-0" />{e}</div>
-                      ))}
-                      {row.warnings.map((w, i) => (
-                        <div key={i} className="flex items-center gap-1 text-amber-800"><AlertTriangle size={11} className="flex-shrink-0" />{w}</div>
-                      ))}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {cambian.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-brand-bg px-3.5 py-3">
+              <p className="min-w-0 flex-1 basis-60 text-sm text-brand-slate">Los que ya existen no se tocan, salvo que los marques. Una celda vacía no borra nada.</p>
+              <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => marcar(cambian, !todosCambian)}>
+                {todosCambian ? 'Dejar como están' : cambian.length === 1 ? 'Actualizar el que ya existe' : `Actualizar los ${cambian.length} que ya existen`}
+              </Button>
+            </div>
+          )}
 
-          <FormError>{fileError}</FormError>
-          <FormActions>
-            <Button variant="secondary" onClick={handleClose}>Cancelar</Button>
-            <Button variant="primary" disabled={selected.size === 0} onClick={handleConfirm}>
-              Importar {selected.size} equipo{selected.size !== 1 ? 's' : ''}
+          {visibles.length > 0 && (
+            <ul aria-label="Filas del archivo" className="max-h-[45vh] overflow-y-auto border border-brand-border rounded-xl divide-y divide-brand-border">
+              {visibles.map(f => <Fila key={f._row} fila={f} elegida={elegidas.has(f._row)} onElegir={() => marcar([f], !elegidas.has(f._row))} />)}
+            </ul>
+          )}
+
+          <FormActions error={error}>
+            <Button variant="secondary" type="button" disabled={busy} onClick={limpiar}>Elegir otro archivo</Button>
+            <Button variant="primary" type="button" disabled={busy || total === 0} onClick={handleConfirm} className="flex items-center gap-2">
+              {busy && <Spinner size="sm" tone="dark" />}{busy ? 'Importando…' : textoBoton}
             </Button>
           </FormActions>
-        </div>
-      )}
-
-      {step === 'importing' && (
-        <div className="flex flex-col items-center gap-3 py-16 text-brand-gray">
-          <Loader2 size={28} className="animate-spin text-brand-ember" />
-          <span className="text-sm">Importando equipos…</span>
-        </div>
-      )}
-
-      {step === 'done' && (
-        <div className="flex flex-col items-center gap-3 py-12 text-center">
-          <CheckCircle2 size={40} className="text-emerald-500" />
-          <p className="text-brand-ink font-semibold">Se importaron {importedCount} equipo{importedCount !== 1 ? 's' : ''} correctamente.</p>
-          <Button variant="primary" onClick={handleClose} className="mt-2">Cerrar</Button>
         </div>
       )}
     </Modal>

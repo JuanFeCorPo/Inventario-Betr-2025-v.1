@@ -151,7 +151,7 @@ export const EmptyState = ({ icon, title, action }) => (
 
 // ── Badge de estado ──────────────────────────
 export const StatusBadge = ({ status }) => (
-  <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${ESTADO_STYLES[status] ?? 'bg-gray-100 text-gray-500'}`}>
+  <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${ESTADO_STYLES[status] ?? 'bg-gray-100 text-gray-600'}`}>
     {status}
   </span>
 );

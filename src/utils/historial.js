@@ -49,7 +49,8 @@ const CAMPOS = {
   frecuenciaMantenimientoMeses: 'Frecuencia de mantenimiento (meses)', fecha_baja: 'Fecha de baja', motivo_baja: 'Motivo de baja', estadoDesde: 'En este estado desde',
   ...Object.fromEntries(CAMPOS_ESPECIFICACIONES.map(({ key, label }) => [key, label])),
 };
-const valor = (v) => (v === true ? 'Sí' : v === false || v === undefined || v === null || typeof v === 'object' ? '' : String(v));
+const valor = (v) => (v === true ? 'Sí' : v === false || v === undefined || v === null || typeof v === 'object' ? ''
+  : String(v).replace(/^(\d{4})-(\d\d)-(\d\d)$/, '$3/$2/$1')); // las fechas del Excel llegan como 2025-03-05
 // Sin los que no cambian nada ("— → —")
 export const cambiosLegibles = (changes = []) => changes
   .map(c => ({ campo: CAMPOS[c.field] ?? c.field, de: valor(c.from), a: valor(c.to) }))

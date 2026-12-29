@@ -141,8 +141,8 @@ const HoyBand = ({ db, user, items, loading, onNavigate, onAviso }) => {
         )}
       </Bloque>
 
-      <Bloque id="hoy-puestos" titulo="Puestos con pendientes" icon={Monitor} total={pendientes.length}
-        detalle={cargandoPuestos ? 'Cargando…' : pendientes.length === 0 ? `${puestos.length} puestos al día` : `de ${puestos.length} puestos${conFalla ? ` · ${conFalla} con falla` : ''}`}
+      <Bloque id="hoy-puestos" titulo="Puestos con pendientes" icon={Monitor} total={loading || cargandoPuestos ? 0 : pendientes.length}
+        detalle={cargandoPuestos || loading ? 'Cargando…' : pendientes.length === 0 ? `${puestos.length} puestos al día` : `de ${puestos.length} puestos${conFalla ? ` · ${conFalla} con falla` : ''}`}
         accion="Ver puestos y hojas de vida" onAccion={() => onNavigate('puestos')}>
         {cargandoPuestos || loading ? <Cargando /> : pendientes.length === 0 ? <Calma texto="Todos los puestos están completos y al día." /> : (
           <ul className="divide-y divide-brand-border border-t border-brand-border">
@@ -162,10 +162,10 @@ const HoyBand = ({ db, user, items, loading, onNavigate, onAviso }) => {
         )}
       </Bloque>
 
-      <Bloque id="hoy-mantenimientos" titulo="Mantenimientos vencidos" icon={Wrench} total={totalVencidos}
-        detalle={loading ? 'Cargando…' : totalVencidos === 0 ? 'Al día' : detalleVencidos(vencidos)}
+      <Bloque id="hoy-mantenimientos" titulo="Mantenimientos vencidos" icon={Wrench} total={loading || cargandoPuestos ? 0 : totalVencidos}
+        detalle={loading || cargandoPuestos ? 'Cargando…' : totalVencidos === 0 ? 'Al día' : detalleVencidos(vencidos)}
         accion="Ver mantenimientos" onAccion={() => onNavigate('maintenance', { ver: 'urgencia' })}>
-        {loading ? <Cargando /> : totalVencidos === 0 ? <Calma texto="Ningún mantenimiento vencido." /> : (
+        {loading || cargandoPuestos ? <Cargando /> : totalVencidos === 0 ? <Calma texto="Ningún mantenimiento vencido." /> : (
           <ul className="divide-y divide-brand-border border-t border-brand-border">
             {vencidos.slice(0, 3).map(g => (
               <Fila key={g.clave} onClick={() => (g.puesto ? onNavigate('puestos', { puestoId: g.puesto.id }) : onNavigate('maintenance', { ver: 'urgencia' }))}

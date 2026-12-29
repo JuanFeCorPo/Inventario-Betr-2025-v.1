@@ -11,7 +11,7 @@ const DataActions = ({ isAdmin, exportLabel, exportTitle, onExport, onImport, on
   return (
     <div ref={ref} className="sm:relative">
       <button type="button" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}
-        aria-label="Exportar, importar o generar reporte" title="Exportar, importar o generar reporte"
+        aria-label="Datos: exportar, importar o generar reporte" title="Exportar, importar o generar reporte"
         className="h-11 raton:h-10 px-3 flex items-center gap-1.5 vidrio text-brand-slate hover:text-brand-ink text-sm rounded-xl transition">
         <Database size={15} aria-hidden="true" /> <span className="hidden min-[360px]:inline">Datos</span> <ChevronDown size={14} className={`text-brand-gray transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>

@@ -19,7 +19,7 @@ const useResumenTI = (db, user) => {
   const { items, loading: cargandoItems } = useInventory(db, user);
   const { puestos, archivados } = usePuestos(db, user);
   const { tickets, loading: cargandoTickets } = useTicketsPendientes(db);
-  const { dismissedMap, dismissAlert } = useDismissedAlerts(db, user);
+  const { dismissedMap, dismissAlert, mostrarAlerta } = useDismissedAlerts(db, user);
 
   return useMemo(() => {
     const solicitudes = pendientesTI(tickets);
@@ -36,10 +36,10 @@ const useResumenTI = (db, user) => {
     return {
       // Lo que recorre el buscador global (los tickets, solo los abiertos)
       datos: { items, puestos: [...puestos, ...archivados], tickets }, cargandoItems,
-      alerts, dismissAlert, ticketsPendientes: solicitudes, cargandoTickets,
+      alerts, dismissAlert, mostrarAlerta, ticketsPendientes: solicitudes, cargandoTickets,
       conteos: { solicitudes: solicitudes.length, puestos: puestosPendientes, mantenimientos: countOverdueMaintenance(items) },
     };
-  }, [items, cargandoItems, puestos, archivados, tickets, cargandoTickets, dismissedMap, dismissAlert]);
+  }, [items, cargandoItems, puestos, archivados, tickets, cargandoTickets, dismissedMap, dismissAlert, mostrarAlerta]);
 };
 
 export default useResumenTI;

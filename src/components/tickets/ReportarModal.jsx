@@ -9,7 +9,7 @@ import useAsyncAction from '../../hooks/useAsyncAction';
 import useAdjuntos from '../../hooks/useAdjuntos';
 import { teclasRadio, tabRadio } from '../../hooks/usePopover';
 import { SelectorAdjuntos } from './AdjuntosUI';
-import { CATEGORIAS_TICKET, URGENCIAS, validarTicket } from '../../utils/tickets';
+import { CATEGORIAS_TICKET, ESTADOS_TICKET, URGENCIAS, haceCuanto, quienAtiende, ticketRepetido, validarTicket } from '../../utils/tickets';
 import { CASILLAS, casillaDe } from '../../utils/puestos';
 import { coincide } from '../../utils/texto';
 import { iconoCasilla } from '../puestos/casillaIcons';
@@ -42,7 +42,7 @@ const ElegirPersona = ({ personas, cargando, onElegir, error }) => {
   );
 };
 
-const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: susEquipos = {}, onEnviar, equipoInicial = null, deOtro = null }) => {
+const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: susEquipos = {}, onEnviar, equipoInicial = null, deOtro = null, tickets = [], onVerTicket }) => {
   const [persona, setPersona] = useState(null);
   const [tomar, setTomar] = useState(true);
   const puestos = deOtro ? persona?.puestos ?? [] : misPuestos;
@@ -80,6 +80,7 @@ const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: sus
   const variosPuestos = puestos.length > 1;
   const puestoElegido = puestos.find(p => p.id === puestoId) ?? null;
   const elegido = misEquipos.find(e => e.id === equipoId);
+  const repetido = categoria === 'equipo' ? ticketRepetido(tickets, equipoId) : null;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -162,6 +163,18 @@ const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: sus
             {errores.equipoId && <p role="alert" className="text-xs text-rose-700 mt-1.5">{errores.equipoId}</p>}
             <p className="text-xs text-brand-gray mt-1.5">El número de inventario está en el sticker del equipo.</p>
           </fieldset>
+        )}
+
+        {repetido && (
+          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 animate-reveal">
+            <div className="min-w-0 flex-1 basis-56 text-sm text-amber-900">
+              <p className="font-semibold">Este equipo ya tiene un ticket abierto</p>
+              <p className="line-clamp-2 break-words">{repetido.descripcion}</p>
+              <p className="text-xs">{ESTADOS_TICKET[repetido.estado]?.label}{quienAtiende(repetido) ? ` con ${quienAtiende(repetido)}` : ''} · {haceCuanto(repetido.creadoAt)}</p>
+            </div>
+            <Button type="button" variant="secondary" size="sm" onClick={() => onVerTicket(repetido.id)}>Abrir ese ticket</Button>
+            <p className="w-full text-xs text-amber-900">Si es lo mismo, agrégalo allá. Si es otro problema, sigue aquí.</p>
+          </div>
         )}
 
         {listo && variosPuestos && categoria !== 'equipo' && (

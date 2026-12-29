@@ -124,7 +124,7 @@ export const HistoryModal = ({ isOpen, onClose, item }) => (
   </Modal>
 );
 
-export const DeleteConfirmModal = ({ isOpen, onClose, onConfirm, itemName }) => {
+export const DeleteConfirmModal = ({ isOpen, onClose, onConfirm, itemName, puesto = null, tickets = [] }) => {
   const [confirmText, setConfirmText] = useState('');
   const { busy, error, run, reset } = useAsyncAction();
 
@@ -143,6 +143,12 @@ export const DeleteConfirmModal = ({ isOpen, onClose, onConfirm, itemName }) => 
         <p className="text-brand-slate text-sm">
           El equipo sale del inventario. Tendrás unos segundos para deshacerlo.
         </p>
+        {(puesto || tickets.length > 0) && (
+          <ul className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl py-3 pr-3.5 pl-8 space-y-1 list-disc">
+            {puesto && <li>Está en <b className="font-semibold">{puesto.nombre}</b> y desaparece de su hoja de vida. Si se dañó, usa <b className="font-semibold">Dar de baja</b>: ahí queda anotado.</li>}
+            {tickets.length > 0 && <li>Tiene {tickets.length === 1 ? 'un ticket abierto' : `${tickets.length} tickets abiertos`} ({tickets.map(t => t.codigo).join(', ')}). Se {tickets.length === 1 ? 'podrá' : 'podrán'} resolver igual.</li>}
+          </ul>
+        )}
         <Field label={`Escribe «${itemName ?? ''}» para confirmar`}>
           <input value={confirmText} onChange={e => setConfirmText(e.target.value)}
             placeholder="Nombre del equipo" autoFocus autoComplete="off" className={fieldClass} />

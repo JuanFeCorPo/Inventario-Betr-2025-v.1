@@ -42,7 +42,7 @@ export const ESTADO_STYLES = {
   'En Uso':             'bg-blue-100     text-blue-800     border border-blue-200',
   'En Mantenimiento':   'bg-violet-100   text-violet-700   border border-violet-200',
   'Fuera de Servicio':  'bg-rose-100     text-rose-700     border border-rose-200',
-  'De Baja':            'bg-gray-100     text-gray-500     border border-gray-200',
+  'De Baja':            'bg-gray-100     text-gray-600     border border-gray-200',
 };
 
 // Punto de color por estado (listas densas, mosaico de categorías)

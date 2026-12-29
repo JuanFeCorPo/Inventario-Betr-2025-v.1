@@ -1,7 +1,8 @@
 // Preventivos registrados en los equipos y en los puestos, en vivo, para el cronograma
 // (F-MAN-01). Solo se leen los registros de tipo preventivo, y solo con la vista abierta.
 import { useEffect, useMemo, useState } from 'react';
-import { collection, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
+import { collection, doc, query, updateDoc, where } from 'firebase/firestore';
+import { escuchar } from './useConexion';
 import { EQUIPOS_PATH, PUESTOS_PATH } from '../config/firebase';
 import { candidatosCronograma, eventosPorEquipo, filasCronograma } from '../utils/cronograma';
 
@@ -23,7 +24,7 @@ const useCronograma = (db, { items, puestos, anio }) => {
       ...idsPuestos.split('|').filter(Boolean).map(id => ['puestos', PUESTOS_PATH, id]),
     ];
     const faltan = new Set(fuentes.map((_, i) => i));
-    let espera = null; let fallo = false;
+    let espera = null; const fallidos = new Set();
     setLoading(true); setIncompleto(false);
     // Llegan muchas respuestas seguidas: se pintan juntas
     const avisar = (i) => {
@@ -31,13 +32,13 @@ const useCronograma = (db, { items, puestos, anio }) => {
       clearTimeout(espera);
       espera = setTimeout(() => {
         if (faltan.size) return;
-        setLeido({ ...datos }); setIncompleto(fallo); setLoading(false);
+        setLeido({ ...datos }); setIncompleto(fallidos.size > 0); setLoading(false);
       }, 40);
     };
-    const bajas = fuentes.map(([tipo, ruta, id], i) => onSnapshot(
+    const bajas = fuentes.map(([tipo, ruta, id], i) => escuchar(
       query(collection(db, ruta, id, 'historial'), where('tipo', '==', 'preventivo')),
-      snap => { datos[tipo].set(id, snap.docs.map(d => d.data())); avisar(i); },
-      () => { fallo = true; avisar(i); },
+      snap => { datos[tipo].set(id, snap.docs.map(d => d.data())); fallidos.delete(i); avisar(i); },
+      () => { fallidos.add(i); avisar(i); },
     ));
     if (!fuentes.length) setLoading(false);
     return () => { clearTimeout(espera); bajas.forEach(b => b()); };

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  collection, onSnapshot, doc, updateDoc, setDoc, query, Timestamp, arrayUnion
+  collection, doc, updateDoc, setDoc, query, Timestamp, arrayUnion
 } from 'firebase/firestore';
 import {
   Users, ArrowLeft, Shield, BookOpen, PackagePlus,
@@ -11,6 +11,7 @@ import { Button, BotonCancelar, Modal, EmptyState, Field, FormActions, Spinner }
 import { fieldClass } from '../components/ui/fieldClasses';
 import { HistoryModal } from '../components/modals/OtherModals';
 import useAsyncAction from '../hooks/useAsyncAction';
+import { escuchar } from '../hooks/useConexion';
 import useToast from '../hooks/useToast';
 import { ROLES, sortUsers, filtroUsuario } from '../utils/roles';
 import { coincide } from '../utils/buscar';
@@ -55,19 +56,25 @@ const RoleSelect = ({ user, disabled, onChange }) => (
   </select>
 );
 
-// Dar Administrador se confirma: es el único rol que puede cambiar los demás.
-const ConfirmarAdminModal = ({ user, onClose, onConfirm }) => {
-  const ultimo = useRef(user);
-  if (user) ultimo.current = user;
-  const u = ultimo.current;
+// Todo cambio de rol se confirma: con las flechas del teclado, la lista cambia sola.
+// `cambio`: { user, rol } o null.
+const ConfirmarRolModal = ({ cambio, onClose, onConfirm }) => {
+  const ultimo = useRef(cambio);
+  if (cambio) ultimo.current = cambio;
+  const { user: u, rol } = ultimo.current ?? {};
   return (
-    <Modal isOpen={!!user} onClose={onClose} title="Dar rol de Administrador" size="sm">
-      <p className="text-sm text-brand-slate">
-        <span className="font-semibold text-brand-ink">{u?.nombre || u?.email}</span> podrá editar y eliminar equipos, atender tickets y cambiar el rol o el acceso de cualquier persona, incluido el tuyo.
+    <Modal isOpen={!!cambio} onClose={onClose} title="Cambiar rol" size="sm">
+      <p className="text-sm text-brand-ink break-words">
+        ¿Cambiar a <b className="font-semibold">{u?.nombre || u?.email}</b> de {u?.role ?? 'Lector'} a <b className="font-semibold">{rol}</b>?
+      </p>
+      <p className="text-sm text-brand-slate mt-2">
+        {rol === 'Administrador'
+          ? 'Podrá editar y eliminar equipos, atender tickets y cambiar el rol o el acceso de cualquier persona, incluido el tuyo.'
+          : `${ROLE_HELP[rol] ?? ''}.`}
       </p>
       <FormActions>
         <Button variant="secondary" type="button" onClick={onClose}>Cancelar</Button>
-        <Button type="button" onClick={onConfirm}>Dar Administrador</Button>
+        <Button type="button" onClick={onConfirm}>Cambiar a {rol}</Button>
       </FormActions>
     </Modal>
   );
@@ -138,18 +145,17 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
   const [pageError,  setPageError]  = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [historyUser, setHistoryUser] = useState(null);
-  const [porConfirmar, setPorConfirmar] = useState(null); // a quién se le va a dar Administrador
+  const [porConfirmar, setPorConfirmar] = useState(null); // { user, rol } del cambio sin confirmar
   const [term, setTerm] = useState('');
   const [filtro, setFiltro] = useState('todos');
   const { show: showToast } = useToast();
 
   useEffect(() => {
-    if (!db) return;
-    const unsub = onSnapshot(query(collection(db, 'users')), snap => {
+    if (!db) return undefined;
+    return escuchar(query(collection(db, 'users')), snap => {
       setUsers(snap.docs.map(d => ({ id: d.id, ...d.data() })));
       setLoading(false);
-    }, () => setLoading(false));
-    return unsub;
+    });
   }, [db]);
 
   const activeAdminCount = users.filter(u => (u.role ?? 'Lector') === 'Administrador' && (u.active ?? true)).length;
@@ -197,8 +203,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
       setPageError('No puedes quitarle el rol de Administrador: es el único administrador activo.');
       return;
     }
-    if (newRole === 'Administrador') { setPorConfirmar(user); return; }
-    aplicarRol(user, newRole);
+    setPorConfirmar({ user, rol: newRole });
   };
 
   const toggleActive = async (user) => {
@@ -224,7 +229,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
       <div className="fixed inset-0 bg-glow pointer-events-none" />
 
       <AddUserModal isOpen={showAddModal} onClose={() => setShowAddModal(false)} onAdd={addUser} />
-      <ConfirmarAdminModal user={porConfirmar} onClose={() => setPorConfirmar(null)} onConfirm={() => { const u = porConfirmar; setPorConfirmar(null); aplicarRol(u, 'Administrador'); }} />
+      <ConfirmarRolModal cambio={porConfirmar} onClose={() => setPorConfirmar(null)} onConfirm={() => { const { user, rol } = porConfirmar; setPorConfirmar(null); aplicarRol(user, rol); }} />
 
       <div className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
 
@@ -280,7 +285,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
 
         {/* Buscar y filtrar */}
         <div className="flex flex-col lg:flex-row lg:items-center gap-3 mb-4">
-          <div className="relative flex-1">
+          <div className="relative flex-1 lg:min-w-[210px]">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-gray pointer-events-none" aria-hidden="true" />
             <input value={term} onChange={e => setTerm(e.target.value)} placeholder="Nombre o correo" aria-label="Buscar usuarios por nombre o correo"
               className={`w-full bg-white border border-brand-border text-brand-ink placeholder-brand-gray pl-9 ${term ? 'pr-11' : 'pr-2'} h-11 raton:h-10 rounded-xl text-base raton:text-sm focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition shadow-sm`} />
@@ -291,7 +296,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
               </button>
             )}
           </div>
-          <div role="radiogroup" aria-label="Mostrar" onKeyDown={teclasRadio} className="grid grid-cols-2 min-[420px]:grid-cols-3 sm:flex gap-1 p-1 vidrio rounded-xl">
+          <div role="radiogroup" aria-label="Mostrar" onKeyDown={teclasRadio} className="grid grid-cols-2 min-[420px]:grid-cols-3 sm:flex sm:flex-wrap gap-1 p-1 vidrio rounded-xl">
             {FILTROS.map(([k, label]) => (
               <button key={k} type="button" role="radio" aria-checked={filtro === k} tabIndex={tabRadio(filtro === k)} onClick={() => setFiltro(k)}
                 className={`h-11 raton:h-8 px-2 sm:px-3 rounded-lg text-[13px] sm:text-sm font-medium transition whitespace-nowrap ${filtro === k ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>

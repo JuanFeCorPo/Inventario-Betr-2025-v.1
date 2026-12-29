@@ -25,6 +25,11 @@ const useDismissedAlerts = (db, user) => {
     return unsub;
   }, [db]);
 
+  // Volver a mostrarla. Las reglas no dejan borrar el documento: se vence su fecha.
+  const mostrarAlerta = (alerta) => setDoc(doc(db, DISMISSED_ALERTS_PATH, alerta.id), {
+    dismissedAt: Timestamp.fromMillis(0), dismissedBy: user?.email ?? '', cantidad: 0,
+  });
+
   const dismissAlert = async (alerta) => {
     await setDoc(doc(db, DISMISSED_ALERTS_PATH, alerta.id), {
       dismissedAt: Timestamp.now(),
@@ -33,7 +38,7 @@ const useDismissedAlerts = (db, user) => {
     });
   };
 
-  return { dismissedMap, dismissAlert };
+  return { dismissedMap, dismissAlert, mostrarAlerta };
 };
 
 export default useDismissedAlerts;

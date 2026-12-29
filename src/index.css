@@ -240,7 +240,8 @@ input[type="date"] { min-height: 2.75rem; }
   color: #3B2200;
 }
 .vidrio-naranja:hover { background-color: #EDAA00; }
-.vidrio-naranja:disabled { background-color: #686D72; background-image: none; color: #fff; box-shadow: none; border-color: transparent; }
+/* Apagado sin transparencia: el texto se sigue leyendo (4.9:1) */
+.vidrio-naranja:disabled { background-color: #E3E6E9; background-image: none; color: #565D64; box-shadow: none; border-color: #D3D8DC; opacity: 1 !important; }
 
 /* Botón oscuro en vidrio (Continuar con Google, enviar mensaje) */
 .vidrio-tinta {

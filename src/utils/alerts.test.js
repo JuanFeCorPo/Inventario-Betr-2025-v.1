@@ -82,7 +82,7 @@ describe('computeAlerts', () => {
     ];
     const alerts = computeAlerts(items);
     expect(alerts).toHaveLength(1);
-    expect(alerts[0]).toMatchObject({ id: 'unassigned-in-use', severity: 'medium', filterStatus: 'En Uso' });
+    expect(alerts[0]).toMatchObject({ id: 'unassigned-in-use', severity: 'medium', filterStatus: 'Sin persona' });
     expect(alerts[0].message).toContain('2 equipos');
   });
 

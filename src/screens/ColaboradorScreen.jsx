@@ -27,6 +27,7 @@ import { iconoCasilla } from '../components/puestos/casillaIcons';
 import ReportarModal from '../components/tickets/ReportarModal';
 import { Conversacion, CampoMensaje } from '../components/tickets/TicketUI';
 import Avatar from '../components/shell/Avatar';
+import AvisoConexion from '../components/shell/AvisoConexion';
 
 // Para el colaborador el título no lleva el Nº de inventario (eso es para T.I.)
 const tituloColab = (t) => (t.categoria === 'equipo' && t.equipoNombre ? t.equipoNombre : CATEGORIAS_TICKET[t.categoria]?.label ?? 'Ticket');
@@ -182,12 +183,14 @@ const AVISO_EQUIPO = {
 };
 
 const MiPuesto = ({ puesto, equipos, onReportar }) => {
-  const por = equiposPorCasilla(equipos);
+  const por = equiposPorCasilla(equipos ?? []);
   return (
     <div className="px-5 py-4">
       <p className="text-base font-semibold text-white">{puesto.nombre}</p>
-      <UltimoMantenimiento equipos={equipos} />
-      {equipos.length === 0 ? (
+      {equipos && <UltimoMantenimiento equipos={equipos} />}
+      {!equipos ? (
+        <p className="text-sm text-white/60 mt-2">Cargando tus equipos…</p>
+      ) : equipos.length === 0 ? (
         <p className="text-sm text-white/60 mt-2">Aún no hay equipos registrados en tu puesto.</p>
       ) : (
         <>
@@ -238,7 +241,7 @@ const PanelPuesto = ({ puestos, equipos, cargando, onReportar }) => (
       </p>
     ) : (
       <div className="divide-y divide-white/10">
-        {puestos.map(p => <MiPuesto key={p.id} puesto={p} equipos={equipos[p.id] ?? []} onReportar={onReportar} />)}
+        {puestos.map(p => <MiPuesto key={p.id} puesto={p} equipos={equipos[p.id]} onReportar={onReportar} />)}
       </div>
     )}
   </section>
@@ -277,6 +280,8 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
   const lista = useMemo(() => ordenarParaColaborador(tickets), [tickets]);
   const conRespuesta = useMemo(() => lista.filter(tieneRespuestaNueva), [lista]);
   const abierto = tickets.find(t => t.id === abiertoId);
+  const noExiste = !!abiertoId && !cargandoTickets && !abierto;
+  useEffect(() => { if (noExiste) { showToast('Ese ticket no existe o no es tuyo. Revisa el enlace'); atras(); } }, [noExiste, showToast, atras]);
   const marcar = useRef(marcarVisto);
   marcar.current = marcarVisto;
   const idPorMarcar = abierto?.vistoPorColaborador === false ? abierto.id : null;
@@ -301,6 +306,7 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
 
   return (
     <div className="min-h-screen bg-brand-bg text-brand-ink font-sans">
+      <AvisoConexion />
       {/* Franja de marca: la misma de la app de T.I. */}
       <header className="relative bg-nav-tech text-white shadow-[0_8px_24px_rgba(21,33,42,0.18)]">
         <div className="max-w-5xl mx-auto px-4 sm:px-6">
@@ -319,7 +325,7 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
             <Avatar user={user} size="lg" />
             <button type="button" onClick={onLogout} aria-label="Cerrar sesión" title="Cerrar sesión"
               className="h-11 min-w-11 justify-center px-3 sm:px-3.5 flex items-center gap-2 rounded-xl text-sm font-medium vidrio-oscuro transition flex-shrink-0">
-              <LogOut size={16} aria-hidden="true" /><span className="hidden sm:inline">Salir</span>
+              <LogOut size={16} aria-hidden="true" /><span className="hidden min-[400px]:inline">Salir</span>
             </button>
           </div>
 
@@ -369,7 +375,8 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
       </main>
 
       <ReportarModal isOpen={reportar.open} onClose={() => setReportar({ open: false, equipoId: null })}
-        puestos={puestos} equipos={equipos} onEnviar={handleEnviar} equipoInicial={reportar.equipoId} />
+        puestos={puestos} equipos={equipos} onEnviar={handleEnviar} equipoInicial={reportar.equipoId}
+        tickets={tickets} onVerTicket={(id) => { setReportar({ open: false, equipoId: null }); abrirTicket(id); }} />
 
       <Modal isOpen={!!abierto} onClose={() => atras()} ruta title={abierto ? tituloColab(abierto) : 'Ticket'}>
         {abierto && (

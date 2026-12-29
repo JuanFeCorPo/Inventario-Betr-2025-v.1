@@ -6,8 +6,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  collection, doc, getDocs, onSnapshot, query, Timestamp, writeBatch, deleteField,
+  collection, doc, getDocs, query, Timestamp, writeBatch, deleteField,
 } from 'firebase/firestore';
+import { escuchar } from './useConexion';
 import { PUESTOS_PATH, EQUIPOS_PATH } from '../config/firebase';
 import { CATEGORIAS_CON_MANTENIMIENTO } from '../config/constants';
 import { esElMismo, ultimoTrasAnular } from '../utils/historial';
@@ -30,11 +31,9 @@ const usePuestos = (db, user) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!db) return;
-    const unsub = onSnapshot(query(collection(db, PUESTOS_PATH)),
-      snap => { setTodos(snap.docs.map(d => ({ id: d.id, ...d.data() }))); setLoading(false); },
-      () => setLoading(false));
-    return unsub;
+    if (!db) return undefined;
+    return escuchar(query(collection(db, PUESTOS_PATH)),
+      snap => { setTodos(snap.docs.map(d => ({ id: d.id, ...d.data() }))); setLoading(false); });
   }, [db]);
 
   // Los archivados (el "portátiles backup" de las hojas de Sheets) no salen en la lista normal.
@@ -78,20 +77,22 @@ const usePuestos = (db, user) => {
 
   // ── Crear / editar puesto ────────────────────
   // Si cambia el nombre, el "Encargado" de sus equipos en el inventario se actualiza también.
+  // Al editar llegan solo los campos que se cambiaron: lo que otro cambió mientras tanto no se pisa.
   // Devuelve el id del puesto (al crear, la pantalla abre su hoja para armarlo).
   const savePuesto = async ({ id, nombre, area, grupo, grupoOrden, personas, observaciones }, equiposDelPuesto = []) => {
-    const data = {
-      nombre: nombre.trim(), area,
-      grupo: (grupo ?? '').trim(), grupoOrden: grupoOrden ?? 500,
-      personas: limpiarPersonas(personas),
-      correos: limpiarPersonas(personas).map(p => p.correo).filter(Boolean),
-      observaciones: (observaciones ?? '').trim(),
-    };
+    const lista = personas && limpiarPersonas(personas);
+    const data = Object.fromEntries(Object.entries({
+      nombre: nombre?.trim(), area,
+      grupo: grupo?.trim(), grupoOrden,
+      personas: lista, correos: lista?.map(p => p.correo).filter(Boolean),
+      observaciones: observaciones?.trim(),
+    }).filter(([, v]) => v !== undefined));
     const batch = writeBatch(db);
     let puestoId = id;
     if (id) {
+      if (Object.keys(data).length === 0) return id;
       batch.update(doc(db, PUESTOS_PATH, id), data);
-      equiposDelPuesto
+      if (data.nombre) equiposDelPuesto
         .filter(e => e.personaEncargada !== data.nombre)
         .forEach(e => batch.update(doc(db, EQUIPOS_PATH, e.id), { personaEncargada: data.nombre }));
     } else {
@@ -136,6 +137,19 @@ const usePuestos = (db, user) => {
     return conDeshacer([foto(equipo)], refs, `agregar ${etiquetaEquipo(equipo)} a "${puesto.nombre}".`);
   };
 
+  // ── Asignar varios equipos a un puesto ───────
+  // `lista`: [{ item, puesto }] (puesto = donde está ahora, o null). Cada uno va a su casilla.
+  const asignarVarios = async (destino, lista) => {
+    const refs = [];
+    await enLotes(lista, (batch, { item, puesto: origen }) => {
+      batch.update(doc(db, EQUIPOS_PATH, item.id), entrarAlPuesto(item, destino, casillaDe(item)));
+      equipoLog(batch, item.id, `Asignado al puesto "${destino.nombre}".${origen ? `\nVenía de "${origen.nombre}".` : ''}`);
+      refs.push(puestoLog(batch, destino.id, { tipo: 'cambio', equipoId: item.id, descripcion: `Se agrega ${etiquetaEquipo(item)}.` }));
+      if (origen) refs.push(puestoLog(batch, origen.id, { tipo: 'cambio', equipoId: item.id, ...retiradoDe(item), descripcion: `Sale ${etiquetaEquipo(item)}: pasa a "${destino.nombre}".` }));
+    });
+    return deshacerLote(lista.map(x => foto(x.item)), refs, `asignar a "${destino.nombre}".`);
+  };
+
   // ── Quitar un equipo del puesto ──────────────
   const retirarEquipo = async (puesto, equipo, { estado, motivo }) => {
     const batch = writeBatch(db);
@@ -150,7 +164,7 @@ const usePuestos = (db, user) => {
   // ── Dar de baja (uno o varios) ───────────────
   // Si el equipo está en un puesto, sale de él y queda tachado en su hoja de vida.
   // `lista`: [{ item, puesto }] (puesto = null si no está en ninguno).
-  const POR_LOTE = 150; // 3 escrituras por equipo; Firestore admite 500 por lote
+  const POR_LOTE = 120; // hasta 4 escrituras por equipo; Firestore admite 500 por lote
   const enLotes = async (lista, escribir) => {
     for (let i = 0; i < lista.length; i += POR_LOTE) {
       const batch = writeBatch(db);
@@ -160,7 +174,7 @@ const usePuestos = (db, user) => {
   };
   const fotoBaja = (e) => ({ ...foto(e), fecha_baja: e.fecha_baja, motivo_baja: e.motivo_baja });
   const deshacerLote = (fotos, refs, que) => async () => {
-    for (let i = 0; i < fotos.length; i += POR_LOTE) await conDeshacer(fotos.slice(i, i + POR_LOTE), refs.slice(i, i + POR_LOTE), que)();
+    for (let i = 0; i < fotos.length || i < refs.length; i += POR_LOTE) await conDeshacer(fotos.slice(i, i + POR_LOTE), refs.slice(i, i + POR_LOTE), que)();
   };
 
   const darDeBaja = async (lista, { motivo, fecha }) => {
@@ -513,7 +527,7 @@ const usePuestos = (db, user) => {
     });
   };
 
-  return { puestos, archivados, hayImportados, loading, archivarPuesto, reactivarPuesto, pasarAOtroPuesto, eliminarPuesto, savePuesto, asignarEquipo, darDeBaja, cambiarEstado, retirarEquipo, reemplazarEquipo, trasladarEquipo, registrarEvento, registrarPreventivos, anularRegistro, importarHojas };
+  return { puestos, archivados, hayImportados, loading, archivarPuesto, reactivarPuesto, pasarAOtroPuesto, eliminarPuesto, savePuesto, asignarEquipo, asignarVarios, darDeBaja, cambiarEstado, retirarEquipo, reemplazarEquipo, trasladarEquipo, registrarEvento, registrarPreventivos, anularRegistro, importarHojas };
 };
 
 // Historial en vivo de un puesto, más reciente primero.
@@ -521,17 +535,16 @@ export const usePuestoHistorial = (db, puestoId) => {
   const [historial, setHistorial] = useState([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    if (!db || !puestoId) { setHistorial([]); setLoading(false); return; }
+    setHistorial([]);
+    if (!db || !puestoId) { setLoading(false); return undefined; }
     setLoading(true);
-    const unsub = onSnapshot(collection(db, PUESTOS_PATH, puestoId, HISTORIAL),
+    return escuchar(collection(db, PUESTOS_PATH, puestoId, HISTORIAL),
       snap => {
         const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
         rows.sort(recientesPrimero);
         setHistorial(rows);
         setLoading(false);
-      },
-      () => { setHistorial([]); setLoading(false); });
-    return unsub;
+      });
   }, [db, puestoId]);
   return { historial, loading };
 };

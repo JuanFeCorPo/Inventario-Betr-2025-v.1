@@ -8,7 +8,7 @@ import { personasParaTicket } from '../../utils/tickets';
 import { equiposDelPuesto } from '../../utils/puestos';
 import ReportarModal from './ReportarModal';
 
-const NuevoTicketModal = ({ db, user, isOpen, onClose, onCrear }) => {
+const NuevoTicketModal = ({ db, user, isOpen, onClose, onCrear, tickets, onVerTicket }) => {
   const { items } = useInventory(db, user);
   const { puestos, loading } = usePuestos(db, user);
   const [usuarios, setUsuarios] = useState(null);
@@ -28,7 +28,7 @@ const NuevoTicketModal = ({ db, user, isOpen, onClose, onCrear }) => {
     equiposDe: (lista) => Object.fromEntries(lista.map(p => [p.id, equiposDelPuesto(items, p.id)])),
   }), [usuarios, puestos, loading, items]);
 
-  return <ReportarModal isOpen={isOpen} onClose={onClose} deOtro={deOtro} onEnviar={onCrear} />;
+  return <ReportarModal isOpen={isOpen} onClose={onClose} deOtro={deOtro} onEnviar={onCrear} tickets={tickets} onVerTicket={onVerTicket} />;
 };
 
 export default NuevoTicketModal;

@@ -12,6 +12,10 @@ import { LOGIN_ATTEMPTS_PATH } from '../config/firebase';
 export const MAX_LOGIN_ATTEMPTS = 3;
 const LOCKOUT_MS = 60 * 60 * 1000; // 1 hora
 
+// Solo estos son un intento fallido. Sin red o con Firebase caído, la clave puede estar bien.
+const CREDENCIALES = ['auth/invalid-credential', 'auth/invalid-login-credentials', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email', 'auth/user-disabled'];
+export const esErrorDeCredenciales = (code) => CREDENCIALES.includes(code);
+
 const normalizeEmail = (email) => (email ?? '').trim().toLowerCase();
 
 // true si este correo tiene un bloqueo activo en este momento.

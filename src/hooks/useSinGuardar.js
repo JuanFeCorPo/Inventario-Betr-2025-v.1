@@ -8,7 +8,16 @@
 import { useCallback, useEffect, useState } from 'react';
 
 const pendientes = new Set();
-const borradores = new Map();
+// El texto también queda en la pestaña (sessionStorage), por si se recarga o el celular la descarta. Los archivos no.
+const CLAVE = 'betr-borradores';
+const leidos = () => { try { return Object.entries(JSON.parse(sessionStorage.getItem(CLAVE)) ?? {}); } catch { return []; } };
+const borradores = new Map(leidos());
+const conservar = () => {
+  try {
+    const textos = [...borradores].filter(([, v]) => typeof v === 'string');
+    if (textos.length) sessionStorage.setItem(CLAVE, JSON.stringify(Object.fromEntries(textos))); else sessionStorage.removeItem(CLAVE);
+  } catch { /* sin almacenamiento: queda en memoria */ }
+};
 const avisar = (e) => { e.preventDefault(); e.returnValue = ''; };
 const revisar = () => {
   window.removeEventListener('beforeunload', avisar);
@@ -27,6 +36,7 @@ export const useSinGuardar = (si) => {
 const guardar = (clave, valor, vacio) => {
   const hay = Array.isArray(valor) ? valor.length > 0 : typeof valor === 'string' ? valor.trim() !== '' : valor !== vacio;
   if (hay) borradores.set(clave, valor); else borradores.delete(clave);
+  conservar();
   revisar();
 };
 
@@ -36,4 +46,4 @@ export const useBorrador = (clave, vacio) => {
   const cambiar = useCallback((v) => { if (clave) guardar(clave, v, vacio); setValor(v); }, [clave, vacio]);
   return [valor, cambiar];
 };
-export const olvidarBorradores = () => { borradores.clear(); revisar(); };
+export const olvidarBorradores = () => { borradores.clear(); conservar(); revisar(); };

@@ -98,7 +98,9 @@ export const serialLimpio = (s) => {
 // `gravedad`: 3 = equipo con falla, 2 = le falta algo, 1 = mantenimiento vencido, 0 = al día.
 export const resumenPuesto = (puesto, equipos) => {
   const principal = equipoPrincipal(equipos);
-  const mant = principal ? getMaintenanceInfo(principal) : null;
+  // Un puesto puede tener más de un computador: cuenta el que esté vencido o venza antes
+  const mant = [principal, ...equipos].map(e => (e ? getMaintenanceInfo(e) : null)).filter(Boolean)
+    .sort((a, b) => a.diasRestantes - b.diasRestantes)[0] ?? null;
   const conFalla = equipos.filter(e => e.estado === 'Fuera de Servicio' || e.estado === 'En Mantenimiento').length;
   const compartido = grupoDe(puesto).nombre === 'Compartidos';
   const faltan = compartido || equipos.length === 0 ? [] : casillasVacias(equipos);

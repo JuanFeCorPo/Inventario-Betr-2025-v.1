@@ -4,6 +4,7 @@ import { Modal, Button, BotonCancelar, Field, FormActions, Spinner, StatusDot } 
 import { fieldClass } from '../ui/fieldClasses';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { hoyLocal, formatFecha, isoDeTimestamp } from '../../utils/format';
+import { soloCambios } from '../../utils/historial';
 import { coincide, camposPuesto } from '../../utils/buscar';
 import { CATEGORY_ICONS } from '../../config/categoryIcons';
 import {
@@ -52,11 +53,16 @@ const Segmentado = ({ label, opciones, valor, onChange, className = '' }) => {
 export const PuestoFormModal = ({ isOpen, onClose, onSave, puesto, puestos = [], onEliminar }) => {
   const [form, setForm] = useState(null);
   const inicial = useRef('');
+  const abierto = useRef(null);
   const [errors, setErrors] = useState({});
   const { busy, error, run, reset } = useAsyncAction();
 
+  // Se llena al abrir. Si el puesto cambia mientras se edita (otro lo guardó), lo escrito sigue ahí.
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) { abierto.current = null; return; }
+    const cual = puesto?.id ?? 'nuevo';
+    if (abierto.current === cual) return;
+    abierto.current = cual;
     const g = puesto ? grupoDe(puesto) : null;
     const vacio = {
       nombre: puesto?.nombre ?? '',
@@ -90,9 +96,12 @@ export const PuestoFormModal = ({ isOpen, onClose, onSave, puesto, puestos = [],
     const nombreGrupo = escribiendoGrupo ? form.grupoNuevo.trim() : form.grupo;
     const existente = grupos.find(g => g.nombre === nombreGrupo);
     const grupoOrden = existente?.orden ?? Math.max(0, ...grupos.map(g => (g.orden < 900 ? g.orden : 0))) + 1;
+    const datos = { nombre: form.nombre, area: form.area, personas: form.personas, observaciones: form.observaciones };
+    const antes = JSON.parse(inicial.current);
+    const cambiaGrupo = nombreGrupo !== antes.grupo || form.area !== antes.area;
     run(() => onSave({
-      id: puesto?.id, nombre: form.nombre, area: form.area, grupo: nombreGrupo, grupoOrden,
-      personas: form.personas, observaciones: form.observaciones,
+      ...(puesto ? { id: puesto.id, ...soloCambios(antes, datos) } : datos),
+      ...(!puesto || cambiaGrupo ? { grupo: nombreGrupo, grupoOrden } : {}),
     }), 'No se pudo guardar el puesto. Revisa tu conexión e inténtalo de nuevo.');
   };
 
@@ -431,6 +440,63 @@ export const TrasladarModal = ({ isOpen, onClose, equipo, origen, puestos, items
             {busy ? <Spinner size="sm" tone="dark" /> : <MoveRight size={14} aria-hidden="true" />}
             {busy ? 'Guardando…' : or ? 'Trasladar' : 'Asignar'}
           </Button>
+        </FormActions>
+      </form>
+    </Modal>
+  );
+};
+
+// ── Asignar varios equipos a un puesto ─────────
+// `lista`: [{ item, puesto }] con su puesto actual. Los de baja y los que ya están ahí no se mueven.
+export const AsignarVariosModal = ({ isOpen, onClose, lista = [], puestos, onConfirm }) => {
+  const [destino, setDestino] = useState(null);
+  const { busy, error, run, reset } = useAsyncAction();
+  useEffect(() => { if (isOpen) { setDestino(null); reset(); } }, [isOpen, reset]);
+
+  const deBaja = lista.filter(x => x.item.estado === 'De Baja').length;
+  const mover = lista.filter(x => x.item.estado !== 'De Baja' && x.puesto?.id !== destino?.id);
+  const yaEstan = lista.length - deBaja - mover.length;
+  const deOtros = mover.filter(x => x.puesto).length;
+  const s = (n) => (n === 1 ? '' : 's');
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!destino || !mover.length) return;
+    run(() => onConfirm(destino, mover), 'No se pudieron asignar los equipos. Revisa tu conexión e inténtalo de nuevo.');
+  };
+
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} title={`Asignar ${lista.length} equipo${s(lista.length)} a un puesto`}>
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <ul aria-label="Equipos elegidos" className="max-h-40 overflow-y-auto rounded-xl border border-brand-border bg-brand-bg/60 divide-y divide-brand-border">
+          {lista.map(({ item, puesto }) => (
+            <li key={item.id} className="px-3.5 py-2">
+              <span className="block text-sm font-medium text-brand-ink line-clamp-2 break-words">{item.nombre}</span>
+              <span className="block text-xs text-brand-slate break-words">
+                <span className="font-mono">{item.numeroInventario || 'Sin Nº'}</span> · {item.estado === 'De Baja' ? 'De Baja: no se asigna' : puesto ? `ahora en ${puesto.nombre}` : 'sin puesto'}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {!destino ? <ListaPuestosDestino puestos={puestos} onElegir={setDestino} /> : (
+          <div className="space-y-3 animate-reveal">
+            <div className="flex items-center gap-3 rounded-xl border border-brand-orange/50 bg-brand-orange/5 p-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs text-brand-slate">Llegan a</p>
+                <p className="text-sm font-semibold text-brand-ink break-words">{destino.nombre}</p>
+              </div>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setDestino(null)}>Cambiar</Button>
+            </div>
+            <ul className="text-sm text-brand-slate space-y-1 list-disc pl-5">
+              {deOtros > 0 && <li>{deOtros} sale{deOtros === 1 ? '' : 'n'} de otro puesto; queda anotado en las dos hojas de vida.</li>}
+              {yaEstan > 0 && <li>{yaEstan} ya {yaEstan === 1 ? 'está' : 'están'} en este puesto.</li>}
+              {mover.length > 0 && <li>Los que están Disponibles pasan a En Uso, con “{destino.nombre}” como Encargado.</li>}
+            </ul>
+          </div>
+        )}
+        <FormActions error={error}>
+          <BotonCancelar disabled={busy} />
+          <SaveButton busy={busy} disabled={!destino || !mover.length}>{destino ? `Asignar ${mover.length}` : 'Asignar'}</SaveButton>
         </FormActions>
       </form>
     </Modal>
@@ -818,7 +884,7 @@ export const PasarPuestoModal = ({ isOpen, onClose, origen, equipos = [], puesto
                 ))}
                 {personas.length === 0 && eqs.length === 0 && <p className="text-sm text-brand-gray text-center py-5">Este puesto no tiene personas ni equipos.</p>}
               </div>
-              <p className="text-xs text-brand-gray mt-1.5">El computador (CPU o portátil) queda marcado para que se quede en su hoja.</p>
+              <p className="text-xs text-brand-gray mt-1.5">El computador (CPU o portátil) viene sin marcar: se queda en esta hoja.</p>
             </div>
 
             <label className="flex items-start gap-2.5 text-sm text-brand-ink cursor-pointer">

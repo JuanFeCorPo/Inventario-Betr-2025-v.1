@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { ShieldX, Eye, EyeOff, Clock, ChevronDown } from 'lucide-react';
 import { LOGO_URL, SUPPORT_EMAIL } from '../config/constants';
 import { COMPANY_DOMAIN } from '../utils/roles';
+import { esErrorDeCredenciales } from '../utils/loginLockout';
 import { Field, FormError, Spinner } from '../components/ui';
 import { fieldClass } from '../components/ui/fieldClasses';
 
@@ -101,7 +102,9 @@ const LoginScreen = ({ onLogin, onGoogleLogin, onResetPassword, accessError, not
       // El bloqueo aplica a cualquier correo tras varios intentos, así que decirlo no revela nada.
       setError(err?.code === 'login/locked'
         ? 'Demasiados intentos fallidos con este correo. Espera una hora o escribe a T.I.'
-        : 'Correo o contraseña incorrectos.');
+        : esErrorDeCredenciales(err?.code) ? 'Correo o contraseña incorrectos.'
+          : err?.code === 'auth/too-many-requests' ? 'Demasiados intentos seguidos. Espera unos minutos y vuelve a intentar.'
+            : 'No pudimos conectarnos. Revisa tu internet e intenta de nuevo; este intento no cuenta.');
       setLoading(false);
     }
   };

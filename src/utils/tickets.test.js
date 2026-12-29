@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { codigoTicket, tituloTicket, ordenarTickets, pendientesTI, haceCuanto, validarTicket, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, firmaRespuesta, tituloPestana, tituloPestanaTI, avisoParaTI, novedadParaColaborador, personasParaTicket, reapertura } from './tickets';
+import { codigoTicket, tituloTicket, ordenarTickets, pendientesTI, haceCuanto, validarTicket, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, firmaRespuesta, tituloPestana, tituloPestanaTI, avisoParaTI, novedadParaColaborador, personasParaTicket, reapertura, esMio, ticketRepetido, personasQueAtienden } from './tickets';
 
 const ts = (ms) => ({ toMillis: () => ms });
 
@@ -145,5 +145,26 @@ describe('puesto y reapertura', () => {
     expect(reapertura({ estado: 'resuelto', resueltoAt: ts(1) })).toBeNull();
     expect(reapertura({ estado: 'recibido', resueltoAt: ts(1), mensajes: [{ reapertura: true, fecha: f }] })).toEqual({ cuando: f });
     expect(reapertura({ estado: 'en_proceso', resueltoAt: ts(1) })).toEqual({ cuando: null });
+  });
+});
+
+describe('reasignar, míos y repetidos', () => {
+  it('esMio compara con el nombre o, si no tiene, con el correo', () => {
+    expect(esMio({ tomadoPor: 'Ana' }, { nombre: 'Ana', email: 'a@x' })).toBe(true);
+    expect(esMio({ tomadoPor: 'a@x' }, { nombre: '', email: 'a@x' })).toBe(true);
+    expect(esMio({}, { nombre: 'Ana' })).toBe(false);
+  });
+  it('ticketRepetido: solo abiertos y del mismo equipo', () => {
+    const t = [{ id: '1', estado: 'resuelto', equipoId: 'e' }, { id: '2', estado: 'recibido', equipoId: 'e' }, { id: '3', estado: 'recibido', equipoId: null }];
+    expect(ticketRepetido(t, 'e').id).toBe('2');
+    expect(ticketRepetido(t, '')).toBe(null);
+  });
+  it('personasQueAtienden: administradores activos, sin quien ya lo lleva', () => {
+    const u = [{ role: 'Administrador', nombre: 'Zoe' }, { role: 'Administrador', email: 'b@x' }, { role: 'Administrador', nombre: 'Ana', active: false }, { role: 'Lector', nombre: 'Leo' }];
+    expect(personasQueAtienden(u, 'Zoe')).toEqual(['b@x']);
+  });
+  it('quienAtiende no muestra a quien lo llevaba antes de pasarlo', () => {
+    const t = { tomadoPor: 'nuevo@x.com', mensajes: [{ autor: 'ti', nombre: 'Ana Ruiz' }, { autor: 'ti', nombre: 'Ana Ruiz', reasignado: true }] };
+    expect(quienAtiende(t)).toBe('nuevo');
   });
 });
