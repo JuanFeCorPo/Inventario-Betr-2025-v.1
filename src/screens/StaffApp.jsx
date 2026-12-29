@@ -4,7 +4,7 @@
 //  una solicitud, la hoja de vida de un puesto, un filtro del inventario.
 // ─────────────────────────────────────────────
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import AppShell from '../components/shell/AppShell';
 import useResumenTI from '../hooks/useResumenTI';
 import useAvisosRespuesta from '../hooks/useAvisosRespuesta';
@@ -27,10 +27,11 @@ const StaffApp = ({ db, user, onLogout, onGuardarNombre }) => {
 
   const screen = nav.screen === 'users' && user.role !== 'Administrador' ? 'dashboard' : nav.screen;
 
-  // Avisos de ticket nuevo o respuesta, con la app abierta: título de la pestaña y notificación del navegador
+  const armarAviso = useCallback((t) => avisoParaTI(t, user.uid), [user.uid]);
+  // Avisos de ticket nuevo, respuesta o ticket que me pasaron, con la app abierta: título de la pestaña y notificación del navegador
   const avisos = useAvisosRespuesta({
     nuevas: resumen.ticketsPendientes, cargando: resumen.cargandoTickets,
-    textoPestana: tituloPestanaTI, armarAviso: avisoParaTI, tituloBase: tituloDe(screen, 'BETR MEDIA TECH'),
+    textoPestana: tituloPestanaTI, armarAviso, tituloBase: tituloDe(screen, 'BETR MEDIA TECH'),
     onAbrir: (id) => navegar('solicitudes', { ticketId: id }),
   });
 

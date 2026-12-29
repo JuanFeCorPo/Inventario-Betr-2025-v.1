@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { unirGemelos } from './report';
+import { unirGemelos, delPeriodo } from './report';
 
 const e = (extra) => ({ user: 'a@x', timestamp: { toMillis: () => extra.t }, ...extra });
 
@@ -19,5 +19,16 @@ describe('unirGemelos', () => {
   });
   it('lo que es solo del puesto se queda', () => {
     expect(unirGemelos([e({ t: 1, puestoNombre: 'A' })])).toHaveLength(1);
+  });
+});
+
+describe('delPeriodo', () => {
+  const f = (ms) => ({ toMillis: () => ms });
+  it('manda la fecha del trabajo, no el día en que se registró', () => {
+    const marzo = { id: 'a', fecha: f(100), timestamp: f(900) };
+    const hoy = { id: 'b', timestamp: f(900) };
+    const baja = { id: 'c', fechaBaja: f(120), timestamp: f(950) };
+    expect(delPeriodo([marzo, hoy, baja], 50, 200).map(x => x.id)).toEqual(['c', 'a']);
+    expect(delPeriodo([marzo, hoy, baja], 800, 1000).map(x => x.id)).toEqual(['b']);
   });
 });

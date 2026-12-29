@@ -13,6 +13,8 @@ import LoginScreen        from './screens/LoginScreen';
 import ColaboradorScreen  from './screens/ColaboradorScreen';
 import { Avisos, Spinner } from './components/ui';
 import useFocoPerdido from './hooks/useFocoPerdido';
+import { escuchar } from './hooks/useConexion';
+import { renombrarEnTickets } from './hooks/useTickets';
 import { olvidarBorradores } from './hooks/useSinGuardar';
 import ConfigErrorScreen  from './screens/ConfigErrorScreen';
 import PerfilErrorScreen  from './screens/PerfilErrorScreen';
@@ -171,6 +173,24 @@ export default function App() {
     return unsub;
   }, [auth, db]);
 
+  // El rol y el acceso valen en el momento en que alguien los cambia, sin recargar
+  const uid = user?.uid;
+  useEffect(() => {
+    if (!db || !auth || !uid) return undefined;
+    return escuchar(doc(db, 'users', uid), (snap) => {
+      const data = snap.data();
+      if (!data || !(data.active ?? true)) {
+        olvidarBorradores();
+        setAuthError(data ? { tipo: 'desactivada', mensaje: 'Tu acceso a esta herramienta está desactivado.' }
+          : { tipo: 'sin-acceso', mensaje: 'Tu cuenta todavía no tiene acceso a esta herramienta.' });
+        signOut(auth);
+        return;
+      }
+      const role = data.role ?? 'Lector';
+      setUser(prev => (!prev || (prev.role === role && (!data.nombre || prev.nombre === data.nombre)) ? prev : { ...prev, role, nombre: data.nombre || prev.nombre }));
+    });
+  }, [db, auth, uid]);
+
   const handleLogin = async (email, password) => {
     if (!auth) throw new Error('Firebase auth no está listo.');
     setAuthError(null);
@@ -238,6 +258,8 @@ export default function App() {
       nombre,
       history: arrayUnion({ timestamp: Timestamp.now(), user: user.email, action: `Cambió su nombre a "${nombre}".` }),
     });
+    // Sus tickets muestran el nombre nuevo; si falla, siguen siendo suyos por la cuenta
+    await renombrarEnTickets(db, user, nombre).catch(e => console.error('No se actualizó el nombre en los tickets:', e));
     setUser(prev => ({ ...prev, nombre }));
   };
 

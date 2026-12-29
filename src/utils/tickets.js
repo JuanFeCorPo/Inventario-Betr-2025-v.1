@@ -5,6 +5,8 @@
 //  resolverlo queda en la hoja de vida del puesto (Novedad + Correctivo).
 // ─────────────────────────────────────────────
 
+import { ENCARGADO_SIN_PUESTO } from '../config/constants';
+
 export const CATEGORIAS_TICKET = {
   equipo:    { label: 'Un equipo de mi puesto', corto: 'Equipo' },
   internet:  { label: 'Internet o red',          corto: 'Internet' },
@@ -53,8 +55,11 @@ export const ordenarTickets = (tickets) => [...tickets].sort((a, b) => {
   return ms(b.resueltoAt ?? b.actualizado) - ms(a.resueltoAt ?? a.actualizado);
 });
 
-// Para T.I.: solicitudes que piden atención (nuevas o con un mensaje sin leer).
-export const pendientesTI = (tickets) => tickets.filter(t => t.estado === 'recibido' || (estaAbierto(t) && t.vistoPorTI === false));
+// Me lo pasaron y todavía no lo he abierto.
+export const meLoAsignaron = (t, uid) => !!uid && estaAbierto(t) && t.asignadoSinVer === uid;
+
+// Para T.I.: solicitudes que piden atención (nuevas, con un mensaje sin leer o que me acaban de pasar).
+export const pendientesTI = (tickets, uid) => tickets.filter(t => t.estado === 'recibido' || (estaAbierto(t) && t.vistoPorTI === false) || meLoAsignaron(t, uid));
 
 // "hace 5 min", "hace 3 h", "hace 2 días", o la fecha
 export const haceCuanto = (v, ahora = Date.now()) => {
@@ -151,8 +156,9 @@ const primerNombreDe = (t) => {
   const n = String(t?.creadoPor?.nombre ?? '').trim().split(/\s+/)[0];
   return n || String(t?.creadoPor?.email ?? '').split('@')[0] || 'Alguien';
 };
-export const avisoParaTI = (t) => {
+export const avisoParaTI = (t, uid) => {
   const quien = primerNombreDe(t);
+  if (meLoAsignaron(t, uid) && t.vistoPorTI !== false) return { titulo: 'Te asignaron un ticket', cuerpo: `${quien} · ${tituloTicket(t)}`, urgente: t.urgencia === 'bloquea' };
   const ultimo = (t.mensajes ?? []).at(-1);
   if (ultimo && ultimo.autor === 'colaborador') {
     const texto = String(ultimo.texto ?? '').replace(/\s+/g, ' ').trim();
@@ -189,8 +195,8 @@ export const personasParaTicket = (usuarios, puestos) => {
 };
 
 // ── De quién es y repetidos ──
-// Quien atiende se guarda por su nombre (o su correo, si no tiene).
-export const esMio = (t, user) => !!t.tomadoPor && t.tomadoPor === (user?.nombre || user?.email);
+// Manda la cuenta (`tomadoPorUid`). Los tickets de antes solo guardaban el nombre (o el correo, si no tenía).
+export const esMio = (t, user) => (t.tomadoPorUid ? t.tomadoPorUid === user?.uid : !!t.tomadoPor && t.tomadoPor === (user?.nombre || user?.email));
 
 // El ticket abierto que ya hay sobre un equipo (el más reciente), para no reportarlo dos veces.
 export const ticketRepetido = (tickets, equipoId) => (equipoId
@@ -198,6 +204,17 @@ export const ticketRepetido = (tickets, equipoId) => (equipoId
   : null);
 
 // A quién se le puede pasar un ticket: administradores activos, menos quien ya lo lleva.
-export const personasQueAtienden = (usuarios, actual) => [...new Set(usuarios
-  .filter(u => u.role === 'Administrador' && (u.active ?? true)).map(u => u.nombre || u.email).filter(n => n && n !== actual))]
-  .sort((a, b) => a.localeCompare(b, 'es'));
+// [{ uid, nombre, etiqueta }]: si dos se llaman igual, la etiqueta lleva el correo.
+export const personasQueAtienden = (usuarios, t) => {
+  const admins = usuarios.filter(u => u.role === 'Administrador' && (u.active ?? true) && (u.nombre || u.email)).map(u => ({ ...u, visible: u.nombre || u.email }));
+  return admins.filter(u => !esMio(t, { uid: u.id, nombre: u.nombre, email: u.email }))
+    .map(u => ({ uid: u.id, nombre: u.visible, etiqueta: admins.filter(x => x.visible === u.visible).length > 1 ? `${u.visible} (${u.email})` : u.visible }))
+    .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es'));
+};
+
+// ── El equipo del ticket ──
+// Manda lo último que se hizo con el equipo: el ticket solo lo saca de mantenimiento si sigue ahí por él.
+export const vuelveDeMantenimiento = (t, equipo) => !!t.equipoEnMantenimiento && equipo?.estado === 'En Mantenimiento';
+// Cómo se propone que quede: si ya no está en un puesto en uso, vuelve a stock.
+export const salioDelPuesto = (t, equipo) => !!t.puestoId && (!equipo?.puestoId || equipo.personaEncargada === ENCARGADO_SIN_PUESTO);
+export const estadoAlResolver = (t, equipo) => (salioDelPuesto(t, equipo) ? 'Disponible' : 'En Uso');

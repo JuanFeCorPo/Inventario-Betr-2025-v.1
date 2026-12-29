@@ -4,8 +4,10 @@
 //   - desde: la sección anterior dentro de la app (null si se entró directo aquí)
 //   - n: cambia en cada navegación;  k: cambia cuando la sección debe empezar de cero
 //   - volviendo: se llegó con Atrás/Adelante o al abrir la dirección (no mover la página)
-//  Atrás con un diálogo abierto lo cierra (y él pregunta si hay algo sin guardar). Los
-//  diálogos que tienen dirección propia (la ficha de un equipo) llevan data-ruta y no cuentan.
+//  Atrás con un diálogo abierto lo cierra (y él pregunta si hay algo sin guardar).
+//  Si se entró directo a la pantalla, no hay paso anterior dentro de la app y Atrás se saldría:
+//  `asegurarPaso` agrega uno al abrir el diálogo (state.guarda) y Atrás lo salta después.
+//  Los diálogos que tienen dirección propia (la ficha de un equipo) llevan data-ruta y no cuentan.
 // ─────────────────────────────────────────────
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -29,6 +31,9 @@ const restaurarAltura = (y) => {
   };
   requestAnimationFrame(paso);
 };
+
+let ponerPaso = null;
+export const asegurarPaso = () => ponerPaso?.();
 
 const useNavegacion = () => {
   const [nav, setNav] = useState(() => ({ ...deRuta(window.location.hash), desde: estado().desde ?? null, n: 1, k: 1, volviendo: true }));
@@ -84,6 +89,13 @@ const useNavegacion = () => {
   useEffect(() => {
     const previa = h().scrollRestoration;
     h().scrollRestoration = 'manual';
+    ponerPaso = () => {
+      const e = estado();
+      if (e.desde || e.guarda) return;
+      const guarda = Date.now();
+      escribir('replaceState', { ...e, base: guarda }, hashActual());
+      escribir('pushState', { ...e, base: undefined, guarda }, hashActual());
+    };
     const onPop = () => {
       const abiertos = [...document.querySelectorAll('.modal-overlay[data-state="open"]:not([data-ruta])')];
       if (abiertos.length) {
@@ -92,15 +104,20 @@ const useNavegacion = () => {
         cerrarLoDeArriba();
         return;
       }
+      // Era el paso agregado: Atrás sigue de largo hasta donde la persona quería volver
+      const antes = aqui.current;
+      const sobraba = !!estado().base && antes.state?.guarda === estado().base;
       clearTimeout(reflejo.current?.espera);
       reflejo.current = null;
       aqui.current = { hash: hashActual(), state: estado() };
+      if (sobraba) h().back();
+      if (sobraba && antes.hash === hashActual()) return;
       const destino = deRuta(window.location.hash);
       setNav(p => ({ ...destino, desde: estado().desde ?? null, n: p.n + 1, k: destino.screen === p.screen ? p.k : p.k + 1, volviendo: true }));
       restaurarAltura(estado().y ?? 0);
     };
     window.addEventListener('popstate', onPop);
-    return () => { h().scrollRestoration = previa; window.removeEventListener('popstate', onPop); clearTimeout(reflejo.current?.espera); };
+    return () => { ponerPaso = null; h().scrollRestoration = previa; window.removeEventListener('popstate', onPop); clearTimeout(reflejo.current?.espera); };
   }, [escribir]);
 
   return { nav, navegar, reflejar, atras };

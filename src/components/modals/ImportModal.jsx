@@ -1,8 +1,8 @@
 // Importar desde Excel: se elige el archivo y, antes de guardar, se ve qué va a pasar con cada fila.
 // Los equipos que ya existen no se duplican: se dejan igual o, si se pide, se actualizan.
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Modal, Button, BotonCancelar, FormError, FormActions, Spinner } from '../ui';
-import { parseInventoryExcel } from '../../utils/excel';
+import { COLUMNS, parseInventoryExcel } from '../../utils/excel';
 import { clasificarFilas } from '../../utils/importar';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { Upload, AlertTriangle, CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
@@ -46,6 +46,8 @@ const ImportModal = ({ isOpen, onClose, items, onImport }) => {
   const [elegidas, setElegidas] = useState(new Set());
   const [fileError, setFileError] = useState('');
   const [leyendo, setLeyendo] = useState(false);
+  const [faltan, setFaltan] = useState([]); // columnas obligatorias que el archivo no trae
+  const hecho = useRef(null); // lo guardado con este archivo, sumando los reintentos: Deshacer lo quita todo
   const { busy, error, run, reset } = useAsyncAction();
 
   // Se compara siempre con el inventario de ahora: si un intento guardó una parte, esas filas ya salen como iguales
@@ -60,7 +62,7 @@ const ImportModal = ({ isOpen, onClose, items, onImport }) => {
   const total = porCrear.length + porActualizar.length;
   const visibles = filas.filter(f => f.tipo !== 'igual').sort((a, b) => ORDEN[a.tipo] - ORDEN[b.tipo] || a._row - b._row);
 
-  const limpiar = () => { setLeidas(null); setElegidas(new Set()); setFileError(''); reset(); };
+  const limpiar = () => { setLeidas(null); setFaltan([]); setElegidas(new Set()); setFileError(''); reset(); };
   const cerrar = () => { limpiar(); onClose(); };
 
   const handleFile = async (e) => {
@@ -70,7 +72,9 @@ const ImportModal = ({ isOpen, onClose, items, onImport }) => {
     setFileError('');
     setLeyendo(true);
     try {
-      const parsed = await parseInventoryExcel(file);
+      const { filas: parsed, faltan: sinColumna } = await parseInventoryExcel(file);
+      hecho.current = { creados: [], actualizados: [] };
+      setFaltan(sinColumna);
       setElegidas(new Set(clasificarFilas(parsed, items).filter(f => f.tipo === 'nuevo').map(f => f._row)));
       setLeidas(parsed);
     } catch (err) {
@@ -93,18 +97,21 @@ const ImportModal = ({ isOpen, onClose, items, onImport }) => {
       nuevos: porCrear.map(({ errors, warnings, _row, _dados, cambios, existente, tipo, legibles, ...fila }) => fila),
       actualizar: porActualizar.map(({ existente, cambios }) => ({ existente, cambios })),
     };
-    if (await run(() => onImport(datos), 'No se pudo importar todo. Revisa tu conexión e inténtalo de nuevo: lo que ya se guardó no se repite.')) limpiar();
+    if (await run(() => onImport(datos, hecho.current), 'No se pudo importar todo. Revisa tu conexión e inténtalo de nuevo: lo que ya se guardó no se repite.')) limpiar();
   };
 
   const textoBoton = [porCrear.length && `Crear ${porCrear.length}`, porActualizar.length && `${porCrear.length ? 'actualizar' : 'Actualizar'} ${porActualizar.length}`].filter(Boolean).join(' y ') || 'Importar';
 
   return (
-    <Modal isOpen={isOpen} onClose={cerrar} sucio={!!leidas && total > 0} title="Importar inventario desde Excel" size="lg">
+    <Modal isOpen={isOpen} onClose={cerrar} ocupado={busy && !error} sucio={!!leidas && total > 0} title="Importar inventario desde Excel" size="lg">
       {!leidas ? (
         <div className="space-y-4">
           <p className="text-brand-slate text-sm">
             Sube un archivo Excel con tu inventario. Para tener las columnas correctas, descárgalo primero con <span className="font-medium text-brand-ink">Exportar</span> y edítalo.
             Antes de guardar verás qué se crea y qué cambia.
+          </p>
+          <p className="text-brand-slate text-sm">
+            <b className="font-semibold text-brand-ink">Columnas de la primera fila:</b> Nombre, N° Inventario y Fecha de Ingreso, obligatorias para crear. Las demás son opcionales: {COLUMNS.filter(c => !['nombre', 'numeroInventario', 'fechaIngreso'].includes(c.key)).map(c => c.label).join(', ')}.
           </p>
           <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-brand-border rounded-xl py-10 px-4 text-center cursor-pointer hover:border-brand-orange/50 hover:bg-brand-bg/50 focus-within:ring-2 focus-within:ring-[#B86E00] transition">
             {leyendo ? <Spinner /> : <Upload size={28} className="text-brand-gray" aria-hidden="true" />}
@@ -122,6 +129,13 @@ const ImportModal = ({ isOpen, onClose, items, onImport }) => {
             {iguales > 0 && <Resumen icon={CheckCircle2} cls="text-brand-slate">{iguales} ya existe{iguales === 1 ? '' : 'n'} y {iguales === 1 ? 'está igual' : 'están iguales'}: no se {iguales === 1 ? 'toca' : 'tocan'}</Resumen>}
             {errores > 0 && <Resumen icon={XCircle} cls="text-rose-700">{errores} no se puede{errores === 1 ? '' : 'n'} importar</Resumen>}
           </ul>
+
+          {faltan.length > 0 && (
+            <p className="flex items-start gap-2 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-3">
+              <AlertTriangle size={15} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
+              <span>El archivo no trae {faltan.length === 1 ? 'la columna' : 'las columnas'} {faltan.join(' ni ')}. Así puede actualizar equipos que ya existen, pero no crear nuevos.</span>
+            </p>
+          )}
 
           {cambian.length > 0 && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-brand-bg px-3.5 py-3">

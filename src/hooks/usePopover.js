@@ -73,9 +73,12 @@ export const candidatosDeFoco = (el) => {
   return [menu ?? el, ...(origenes.get(el.closest('.modal-panel')) ?? [])];
 };
 export const recordarOrigen = (panel, candidatos) => { if (panel) origenes.set(panel, candidatos); };
-export const devolverFoco = (candidatos) =>
+export const devolverFoco = (candidatos) => {
+  // Si al cerrarse se abrió otro diálogo, el foco ya es de su campo: no se le quita
+  if (document.activeElement?.closest('.modal-overlay[data-state="open"]')) return;
   // Si ya no queda ninguno (se eliminó la fila), al contenido: no al principio de la página
   (candidatos.find(c => c.isConnected && !c.disabled && !c.closest('[data-state="closed"]')) ?? document.getElementById('contenido'))?.focus({ preventScroll: true });
+};
 
 export const usePopover = () => {
   const [open, setOpen] = useState(false);

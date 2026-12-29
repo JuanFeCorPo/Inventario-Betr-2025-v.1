@@ -8,11 +8,11 @@
 
 import { useEffect, useState } from 'react';
 import {
-  collection, doc, getDoc, query, where, Timestamp, writeBatch, arrayUnion, serverTimestamp,
+  collection, doc, getDoc, getDocs, query, where, Timestamp, writeBatch, arrayUnion, serverTimestamp,
 } from 'firebase/firestore';
 import { escuchar } from './useConexion';
 import { TICKETS_PATH, PUESTOS_PATH, EQUIPOS_PATH } from '../config/firebase';
-import { codigoTicket, tituloTicket } from '../utils/tickets';
+import { codigoTicket, tituloTicket, estaAbierto, vuelveDeMantenimiento, estadoAlResolver } from '../utils/tickets';
 import { partirBase64, unirPartes, base64ABlob } from '../utils/adjuntos';
 
 const HISTORIAL = 'historial';
@@ -56,6 +56,30 @@ export const leerAdjunto = async (db, ticketId, adj) => {
   return base64ABlob(unirPartes(snaps.map(sn => sn.data().datos)), adj.tipo);
 };
 
+// Al cambiar de nombre, mis tickets abiertos llevan el nuevo. Los de antes, que solo guardaban el nombre, quedan con mi cuenta.
+export const renombrarEnTickets = async (db, user, nombre) => {
+  const col = collection(db, TICKETS_PATH);
+  const [porCuenta, porNombre] = await Promise.all([
+    getDocs(query(col, where('tomadoPorUid', '==', user.uid))),
+    getDocs(query(col, where('tomadoPor', '==', user.nombre || user.email))),
+  ]);
+  const mios = new Map([...porCuenta.docs, ...porNombre.docs.filter(d => !d.data().tomadoPorUid)].filter(d => estaAbierto(d.data())).map(d => [d.id, d]));
+  if (!mios.size) return;
+  const b = writeBatch(db);
+  [...mios.keys()].slice(0, 500).forEach(id => b.update(doc(db, TICKETS_PATH, id), { tomadoPor: nombre, tomadoPorUid: user.uid }));
+  await b.commit();
+};
+
+// Cómo está hoy el equipo de un ticket: undefined mientras carga, null si ya no está en el inventario.
+export const useEquipoDelTicket = (db, equipoId) => {
+  const [visto, setVisto] = useState({});
+  useEffect(() => {
+    if (!db || !equipoId) return undefined;
+    return escuchar(doc(db, EQUIPOS_PATH, equipoId), snap => setVisto({ id: equipoId, equipo: snap.exists() ? { id: equipoId, ...snap.data() } : null }));
+  }, [db, equipoId]);
+  return visto.id === equipoId ? visto.equipo : undefined;
+};
+
 // ── Bandeja de T.I. ───────────────────────────
 export const useTicketsTI = (db, user) => {
   const [tickets, setTickets] = useState([]);
@@ -69,25 +93,31 @@ export const useTicketsTI = (db, user) => {
   const yo = () => user.nombre || user.email;
   const mensaje = (texto, adjuntos = []) => ({ autor: 'ti', nombre: yo(), texto: texto.trim(), fecha: now(), ...(adjuntos.length ? { adjuntos } : {}) });
   const ref = (t) => doc(db, TICKETS_PATH, t.id);
+  const loTomoYo = () => ({ tomadoPor: yo(), tomadoPorUid: user.uid, asignadoSinVer: null });
   const equipoLog = (batch, equipoId, action, extra = {}) =>
     batch.set(doc(collection(db, EQUIPOS_PATH, equipoId, HISTORIAL)), { timestamp: now(), user: user.email, action, ...extra });
 
-  // El equipo pudo eliminarse después del reporte: el ticket se atiende igual, sin tocar el equipo.
-  const equipoSigue = async (t) => !!t.equipoId && (await getDoc(doc(db, EQUIPOS_PATH, t.equipoId))).exists();
-  const SIN_EQUIPO = 'Ese equipo ya no está en el inventario.';
+  // El equipo pudo eliminarse o darse de baja después del reporte: el ticket se atiende igual, sin cambiarle el estado.
+  const leerEquipo = async (t) => {
+    if (!t.equipoId) return null;
+    const snap = await getDoc(doc(db, EQUIPOS_PATH, t.equipoId));
+    return snap.exists() ? snap.data() : null;
+  };
+  const paraPersona = (texto) => Object.assign(new Error(texto), { paraPersona: texto });
 
   const marcarVisto = async (t) => {
-    if (t.vistoPorTI === false) {
-      const b = writeBatch(db); b.update(ref(t), { vistoPorTI: true }); await b.commit();
-    }
+    const cambios = { ...(t.vistoPorTI === false ? { vistoPorTI: true } : {}), ...(t.asignadoSinVer === user.uid ? { asignadoSinVer: null } : {}) };
+    if (Object.keys(cambios).length === 0) return;
+    const b = writeBatch(db); b.update(ref(t), cambios); await b.commit();
   };
 
   // Tomar: pasa a "En proceso". Si el problema es de un equipo, puede ir a mantenimiento.
   const tomar = async (t, { mantenimiento: pide = false, texto = '' } = {}) => {
-    const mantenimiento = pide && await equipoSigue(t);
+    const equipo = pide ? await leerEquipo(t) : null;
+    const mantenimiento = !!equipo && equipo.estado !== 'De Baja';
     const b = writeBatch(db);
     b.update(ref(t), {
-      estado: 'en_proceso', tomadoPor: yo(), actualizado: now(), vistoPorTI: true, vistoPorColaborador: false,
+      estado: 'en_proceso', ...loTomoYo(), actualizado: now(), vistoPorTI: true, vistoPorColaborador: false,
       ...(mantenimiento ? { equipoEnMantenimiento: true } : {}),
       ...(texto.trim() ? { mensajes: arrayUnion(mensaje(texto)) } : {}),
     });
@@ -100,7 +130,9 @@ export const useTicketsTI = (db, user) => {
 
   // El equipo de un ticket ya tomado se va a mantenimiento.
   const aMantenimiento = async (t) => {
-    if (!await equipoSigue(t)) throw Object.assign(new Error(SIN_EQUIPO), { paraPersona: SIN_EQUIPO });
+    const equipo = await leerEquipo(t);
+    if (!equipo) throw paraPersona('Ese equipo ya no está en el inventario.');
+    if (equipo.estado === 'De Baja') throw paraPersona('Ese equipo está dado de baja: no va a mantenimiento.');
     const b = writeBatch(db);
     b.update(ref(t), { equipoEnMantenimiento: true });
     b.update(doc(db, EQUIPOS_PATH, t.equipoId), { estado: 'En Mantenimiento', estadoDesde: now() });
@@ -111,13 +143,14 @@ export const useTicketsTI = (db, user) => {
   // Ticket a nombre de otra persona (lo pidió por chat o en persona). `tomar`: queda en proceso de una vez.
   const crearPor = (persona, datos, tomarlo) => escribirTicket(db, {
     ...datos, persona: { uid: persona.uid ?? null, email: persona.email ?? '', nombre: persona.nombre ?? '' },
-  }, { registradoPor: yo(), vistoPorTI: true, vistoPorColaborador: false, ...(tomarlo ? { estado: 'en_proceso', tomadoPor: yo() } : {}) });
+  }, { registradoPor: yo(), vistoPorTI: true, vistoPorColaborador: false, ...(tomarlo ? { estado: 'en_proceso', ...loTomoYo() } : {}) });
 
-  // Pasarlo a otra persona de T.I. (o tomarlo uno mismo): quien reportó ve quién lo lleva ahora.
-  const reasignar = async (t, nombre) => {
+  // Pasarlo a otra persona de T.I. (o tomarlo uno mismo): quien reportó ve quién lo lleva ahora,
+  // y a quien lo recibe se le avisa hasta que lo abra (`asignadoSinVer`).
+  const reasignar = async (t, { uid, nombre }) => {
     const b = writeBatch(db);
     b.update(ref(t), {
-      estado: 'en_proceso', tomadoPor: nombre, actualizado: now(), vistoPorTI: true, vistoPorColaborador: false,
+      estado: 'en_proceso', tomadoPor: nombre, tomadoPorUid: uid, asignadoSinVer: uid === user.uid ? null : uid, actualizado: now(), vistoPorTI: true, vistoPorColaborador: false,
       mensajes: arrayUnion({ ...mensaje(`${nombre} sigue con tu ticket.`), reasignado: true }),
     });
     await b.commit();
@@ -128,20 +161,21 @@ export const useTicketsTI = (db, user) => {
     const b = writeBatch(db);
     const fichas = escribirAdjuntos(db, b, t.id, archivos);
     b.update(ref(t), { mensajes: arrayUnion(mensaje(texto, fichas)), actualizado: now(), vistoPorTI: true, vistoPorColaborador: false,
-      ...(t.estado === 'recibido' ? { estado: 'en_proceso', tomadoPor: yo() } : {}) });
+      ...(t.estado === 'recibido' ? { estado: 'en_proceso', ...loTomoYo() } : {}) });
     await b.commit();
   };
 
   // Resolver: cierra la solicitud y (si se pide) la registra en la hoja de vida del puesto.
-  const resolver = async (t, { solucion, registrarEnHoja = true, estadoEquipo = 'En Uso' }) => {
+  // `estadoEquipo`: cómo queda si el ticket lo tenía en mantenimiento. Si ya cambió por otro lado, no se toca.
+  const resolver = async (t, { solucion, registrarEnHoja = true, estadoEquipo = null }) => {
     const sol = solucion.trim();
-    const conEquipo = await equipoSigue(t);
+    const equipo = await leerEquipo(t);
     const enHoja = registrarEnHoja && !!t.puestoId;
     // Reabierto: el reporte ya está en la hoja, solo se agrega el arreglo nuevo
     const yaReportado = t.enHoja ?? !!t.resueltoAt;
     const b = writeBatch(db);
     b.update(ref(t), {
-      estado: 'resuelto', solucion: sol, resueltoAt: now(), resueltoPor: yo(), tomadoPor: t.tomadoPor || yo(), actualizado: now(), enHoja: enHoja || !!t.enHoja,
+      estado: 'resuelto', solucion: sol, resueltoAt: now(), resueltoPor: yo(), ...(t.tomadoPor ? { asignadoSinVer: null } : loTomoYo()), actualizado: now(), enHoja: enHoja || !!t.enHoja,
       vistoPorTI: true, vistoPorColaborador: false, equipoEnMantenimiento: false,
       mensajes: arrayUnion({ ...mensaje(sol), resolucion: true }),
     });
@@ -152,8 +186,8 @@ export const useTicketsTI = (db, user) => {
       if (!yaReportado) log({ tipo: 'novedad', fecha: t.creadoAt ?? now(), descripcion: `${tituloTicket(t)}: ${t.descripcion} (ticket ${t.codigo})`, reporta: t.creadoPor?.nombre || t.creadoPor?.email || '' });
       log({ tipo: 'correctivo', fecha: now(), descripcion: sol, ...(t.equipoId ? { equipoId: t.equipoId } : {}) });
     }
-    if (conEquipo) {
-      if (t.equipoEnMantenimiento) b.update(doc(db, EQUIPOS_PATH, t.equipoId), { estado: estadoEquipo, estadoDesde: now() });
+    if (equipo) {
+      if (vuelveDeMantenimiento(t, equipo)) b.update(doc(db, EQUIPOS_PATH, t.equipoId), { estado: estadoEquipo ?? estadoAlResolver(t, equipo), estadoDesde: now() });
       equipoLog(b, t.equipoId, `Mantenimiento correctivo (ticket ${t.codigo}).\n${sol}`,
         { tipo: 'correctivo', fecha: now(), descripcion: sol, responsable: yo() });
     }
@@ -163,7 +197,7 @@ export const useTicketsTI = (db, user) => {
   const reabrir = async (t, texto = '') => {
     const b = writeBatch(db);
     b.update(ref(t), {
-      estado: 'en_proceso', tomadoPor: t.tomadoPor || yo(), actualizado: now(), vistoPorColaborador: false,
+      estado: 'en_proceso', ...(t.tomadoPor ? {} : loTomoYo()), actualizado: now(), vistoPorColaborador: false,
       ...(texto.trim() ? { mensajes: arrayUnion(mensaje(texto)) } : {}),
     });
     await b.commit();

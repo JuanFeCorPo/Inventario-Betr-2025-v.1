@@ -37,7 +37,7 @@ const AnularModal = ({ registro, onClose, onConfirm }) => {
     run(() => onConfirm(r, motivo), 'No se pudo anular. Revisa tu conexión e inténtalo de nuevo.');
   };
   return (
-    <Modal isOpen={!!registro} onClose={onClose} sucio={!!motivo.trim()} title="Anular registro" size="sm">
+    <Modal isOpen={!!registro} onClose={onClose} ocupado={busy && !error} sucio={!!motivo.trim()} title="Anular registro" size="sm">
       <form onSubmit={enviar} noValidate className="space-y-4">
         <div className="rounded-xl border border-brand-border bg-brand-bg/60 px-3.5 py-3">
           <p className="text-xs text-brand-slate">{TIPOS_EVENTO[r.tipo]?.label} · {formatFecha(r.fecha?.toDate?.())}</p>

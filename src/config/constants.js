@@ -60,3 +60,7 @@ export const LOGO_URL = '/logo-betrmedia.png';
 
 // Canal de soporte de T.I. que se muestra cuando alguien no puede entrar.
 export const SUPPORT_EMAIL = 'sistemas@betrmedia.com';
+
+// Encargado que queda en el inventario cuando un equipo sale de un puesto
+// (es el valor que ya se usa para los equipos de stock).
+export const ENCARGADO_SIN_PUESTO = 'Betrmedia';

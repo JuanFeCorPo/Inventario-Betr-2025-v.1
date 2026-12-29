@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getMaintenanceInfo, groupMaintenanceByUrgency, countOverdueMaintenance, getUpcomingMaintenance, summarizeOverdue, proximoTrasRegistrar } from './maintenance';
+import { getMaintenanceInfo, groupMaintenanceByUrgency, countOverdueMaintenance, getUpcomingMaintenance, summarizeOverdue, proximoTrasRegistrar, olvidadosPorArchivo } from './maintenance';
 
 const ts = (date) => ({ toDate: () => date });
 const daysAgo = (n) => ts(new Date(Date.now() - n * 86_400_000));
@@ -222,5 +222,14 @@ describe('manda el cronograma', () => {
   });
   it('servidores y NAS también, aunque su categoría sea otra', () => {
     expect(getMaintenanceInfo({ ...cpu(), categoria: 'Otros', nombre: 'NAS Synology' }, dia(2026, 12, 28)).urgencia).toBe('vencido');
+  });
+});
+
+describe('olvidadosPorArchivo', () => {
+  it('solo los que salieron de un puesto archivado sin volver a pedir mantenimiento', () => {
+    const base = { sinMantenimiento: true, sinMantenimientoPorArchivo: true, estado: 'En Uso' };
+    const items = [{ id: 'activo', ...base, puestoId: 'p1' }, { id: 'stock', ...base }, { id: 'archivado', ...base, puestoId: 'p9' },
+      { id: 'a-mano', sinMantenimiento: true, estado: 'En Uso' }, { id: 'baja', ...base, estado: 'De Baja' }];
+    expect(olvidadosPorArchivo(items, [{ id: 'p9' }]).map(i => i.id)).toEqual(['activo', 'stock']);
   });
 });

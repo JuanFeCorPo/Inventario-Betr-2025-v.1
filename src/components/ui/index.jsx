@@ -11,6 +11,7 @@ import { usePresence, useEscape, usePopover, useScrollLock, candidatosDeFoco, re
 import { fieldClass } from './fieldClasses';
 import useWasLoading from '../../hooks/useWasLoading';
 import { useSinGuardar } from '../../hooks/useSinGuardar';
+import { asegurarPaso } from '../../hooks/useNavegacion';
 import useToast, { useToastActual } from '../../hooks/useToast';
 
 // ── Spinner de carga ─────────────────────────
@@ -24,17 +25,32 @@ export const Spinner = ({ size = 'md', tone = 'brand' }) => {
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 // `sucio`: hay algo escrito sin guardar. X, Escape, Cancelar y el Atrás del navegador preguntan antes.
+// `ocupado`: se está guardando; no se cierra hasta terminar (con la red caída se puede: ver useAsyncAction).
 // `ruta`: el diálogo tiene dirección propia (ver hooks/useNavegacion): Atrás lo cierra navegando.
 const CerrarModal = createContext(() => {});
-export const Modal = ({ isOpen, onClose, title, children, size = 'md', sucio = false, ruta = false }) => {
+
+// Al enviar con algo mal, lleva al primer campo que falta y deja su mensaje a la vista (no detrás de los botones).
+const irAlError = (panel) => {
+  const malo = [...(panel?.querySelectorAll('[aria-invalid="true"], [role="alert"]') ?? [])].find(n => !n.closest('[data-form-actions]') && n.offsetParent);
+  if (!malo) return;
+  const caja = malo.closest('label, fieldset') ?? malo;
+  const campo = malo.matches('[aria-invalid="true"]') ? malo : caja.querySelector('input, select, textarea, [role="radio"][tabindex="0"]');
+  campo?.focus({ preventScroll: true });
+  caja.scrollIntoView({ block: 'nearest' });
+  caja.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' });
+};
+
+export const Modal = ({ isOpen, onClose, title, children, size = 'md', sucio = false, ocupado = false, ruta = false }) => {
   const [preguntando, setPreguntando] = useState(false);
-  const cerrar = () => { if (sucio) setPreguntando(true); else onClose(); };
+  const cerrar = () => { if (ocupado) return; if (sucio) setPreguntando(true); else onClose(); };
   useSinGuardar(isOpen && sucio);
   useEffect(() => { if (!isOpen) setPreguntando(false); }, [isOpen]);
   const mounted = usePresence(isOpen, 150);
   const panelRef = useRef(null);
   useEscape(isOpen, cerrar);
   useScrollLock(isOpen);
+  const conPaso = isOpen && (!ruta || sucio);
+  useEffect(() => { if (conPaso) asegurarPaso(); }, [conPaso]);
 
   // Quién lo abrió se anota mientras se pinta: en un efecto ya es tarde, porque un campo con
   // autoFocus tomó el foco antes y al cerrar no había a dónde volver.
@@ -74,12 +90,12 @@ export const Modal = ({ isOpen, onClose, title, children, size = 'md', sucio = f
   return (<CerrarModal.Provider value={cerrar}>{createPortal(
     <div data-state={isOpen ? 'open' : 'closed'} data-ruta={ruta && !sucio ? '' : undefined}
       className="modal-overlay fixed inset-0 bg-brand-ink/50 backdrop-blur-sm flex justify-center items-center z-50 p-4 sm:p-8 bajo:!p-2">
-      <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onKeyDown={trapTab}
+      <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onKeyDown={trapTab} onSubmit={() => requestAnimationFrame(() => irAlError(panelRef.current))}
         className={`modal-panel bg-white rounded-2xl shadow-2xl px-5 sm:px-8 pb-5 sm:pb-8 w-full ${sizes[size]} max-h-[85vh] bajo:max-h-[calc(100dvh-1rem)] overflow-y-auto scroll-pt-20 scroll-pb-24 bajo:scroll-pt-14 bajo:scroll-pb-16 relative outline-none`}>
         <header className="sticky top-0 z-20 -mx-5 sm:-mx-8 px-5 sm:px-8 pt-4 sm:pt-6 pb-3 mb-3 bajo:!pt-1.5 bajo:!pb-1.5 bajo:mb-1 bg-white rounded-t-2xl flex items-center justify-between gap-3">
           <h2 className="min-w-0 text-xl bajo:text-lg font-bold leading-tight text-brand-ink">{title}</h2>
-          <button type="button" onClick={cerrar} aria-label="Cerrar"
-            className="-mr-2 sm:-mr-3 w-11 h-11 raton:w-8 raton:h-8 flex-shrink-0 flex items-center justify-center vidrio text-brand-gray hover:text-brand-ink transition rounded-lg">
+          <button type="button" onClick={cerrar} aria-label="Cerrar" aria-disabled={ocupado || undefined}
+            className="aria-disabled:opacity-50 aria-disabled:cursor-not-allowed -mr-2 sm:-mr-3 w-11 h-11 raton:w-8 raton:h-8 flex-shrink-0 flex items-center justify-center vidrio text-brand-gray hover:text-brand-ink transition rounded-lg">
             <X size={20} />
           </button>
         </header>

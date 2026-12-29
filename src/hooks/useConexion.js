@@ -26,6 +26,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('online', () => { avisar(); reintentar(); });
 }
 
+// Sirve para una consulta o para un solo documento.
 // `alFallo` (opcional): para quien junta muchas lecturas y no puede quedarse esperando una.
 export const escuchar = (consulta, alDatos, alFallo) => {
   const yo = {};
@@ -45,10 +46,10 @@ export const escuchar = (consulta, alDatos, alFallo) => {
     soltar = onSnapshot(consulta, { includeMetadataChanges: true }, (snap) => {
       // Sin red, Firestore responde "vacío" con lo que tiene guardado: eso no es una respuesta
       // (con red puede llegar un instante antes que la del servidor: se le da tiempo)
-      if (!llego && snap.metadata.fromCache && snap.empty) { clearTimeout(espera); espera = setTimeout(fallo, 2500); return; }
+      if (!llego && snap.metadata.fromCache && (snap.empty ?? !snap.exists())) { clearTimeout(espera); espera = setTimeout(fallo, 2500); return; }
       clearTimeout(espera);
       if (fallas.delete(yo)) avisar();
-      if (llego && snap.docChanges().length === 0) return; // solo cambió si ya estaba sincronizado
+      if (llego && snap.docChanges?.().length === 0) return; // solo cambió si ya estaba sincronizado
       llego = true;
       alDatos(snap);
     }, (e) => { console.error('No se pudo leer:', e); fallo(); });

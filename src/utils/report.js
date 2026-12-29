@@ -21,6 +21,16 @@ export const unirGemelos = (entradas) => {
   });
 };
 
+// El día en que se hizo el trabajo: manda sobre el día en que se registró (igual que en el cronograma).
+export const fechaDelTrabajo = (e) => [e.fecha, e.fechaBaja, e.timestamp].find(f => f?.toMillis);
+
+// Los movimientos hechos entre dos fechas, del más reciente al más antiguo.
+export const delPeriodo = (entradas, desde, hasta) => entradas
+  .filter(e => { const f = fechaDelTrabajo(e)?.toMillis?.(); return f >= desde && f <= hasta; })
+  .sort((a, b) => fechaDelTrabajo(b).toMillis() - fechaDelTrabajo(a).toMillis() || b.timestamp.toMillis() - a.timestamp.toMillis());
+
+const UN_DIA = 86_400_000;
+
 // Junta los movimientos de equipos y puestos en un rango de fechas, desde
 // dos fuentes: la subcolección `historial` (consulta collectionGroup: trae la de los
 // equipos y la de los puestos) y el historial legado embebido + la entrada de creación
@@ -31,12 +41,14 @@ export async function gatherPeriodEntries(db, { items, puestos = [] }, startDate
 
   const itemsById = new Map(items.map(i => [i.id, i]));
   const puestosById = new Map(puestos.map(p => [p.id, p]));
+  const nombrePuesto = (p) => (p ? `${p.nombre}${p.eliminado ? ' (eliminado)' : ''}` : '(puesto eliminado)');
   const entries = [];
 
   const snap = await getDocs(query(
     collectionGroup(db, 'historial'),
-    where('timestamp', '>=', start),
-    where('timestamp', '<=', end),
+    // Un trabajo se registra ese día o después, nunca antes: se lee desde el inicio del periodo hasta hoy
+    // y se separa por la fecha del trabajo (así no hace falta otro índice)
+    where('timestamp', '>=', Timestamp.fromMillis(start.toMillis() - UN_DIA)),
   ));
   snap.docs.forEach(d => {
     const duenio = d.ref.parent.parent;
@@ -49,16 +61,15 @@ export async function gatherPeriodEntries(db, { items, puestos = [] }, startDate
       ...h, equipoId, deEquipo: !dePuesto,
       action: h.anulado ? `${texto}\n${textoAnulado(h, formatFecha)}` : texto,
       equipoNombre: equipo?.nombre, equipoInv: equipo?.numeroInventario,
-      puestoNombre: dePuesto ? puestosById.get(duenio.id)?.nombre ?? '(puesto eliminado)' : undefined,
+      puestoNombre: dePuesto ? nombrePuesto(puestosById.get(duenio.id)) : undefined,
     });
   });
 
   items.forEach(item => {
     const suyo = { equipoId: item.id, deEquipo: true, equipoNombre: item.nombre, equipoInv: item.numeroInventario };
-    const enRango = (ts) => ts && ts.toMillis() >= start.toMillis() && ts.toMillis() <= end.toMillis();
-    (item.history ?? []).filter(h => enRango(h.timestamp)).forEach(h => entries.push({ ...h, ...suyo }));
-    if (enRango(item.createdAt)) entries.push({ ...suyo, timestamp: item.createdAt, user: item.addedByEmail ?? '—', action: 'Equipo creado en el inventario.' });
+    (item.history ?? []).filter(h => h.timestamp).forEach(h => entries.push({ ...h, ...suyo }));
+    if (item.createdAt) entries.push({ ...suyo, timestamp: item.createdAt, user: item.addedByEmail ?? '—', action: 'Equipo creado en el inventario.' });
   });
 
-  return unirGemelos(entries);
+  return delPeriodo(unirGemelos(entries), start.toMillis(), end.toMillis());
 }

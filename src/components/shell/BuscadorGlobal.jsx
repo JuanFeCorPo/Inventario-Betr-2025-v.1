@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, MessageSquareWarning, Monitor, Package, X } from 'lucide-react';
 import { Button, StatusDot } from '../ui';
 import { usePresence, useEscape, useScrollLock, candidatosDeFoco, devolverFoco } from '../../hooks/usePopover';
+import { asegurarPaso } from '../../hooks/useNavegacion';
 import { buscarTodo } from '../../utils/buscar';
 
 const ICONO = { ticket: MessageSquareWarning, puesto: Monitor, equipo: Package };
@@ -101,6 +102,7 @@ const BuscadorGlobal = ({ isOpen, onClose, datos, cargando, onElegir, onVerEquip
   useScrollLock(isOpen);
   useEffect(() => {
     if (!isOpen) return undefined;
+    asegurarPaso();
     const candidatos = origen.current;
     return () => devolverFoco(candidatos);
   }, [isOpen]);

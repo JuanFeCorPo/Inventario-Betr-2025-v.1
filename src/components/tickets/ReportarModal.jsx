@@ -6,6 +6,7 @@ import { Search, Monitor, Wifi, AppWindow, KeyRound, Printer, HelpCircle } from 
 import { Modal, Button, BotonCancelar, Field, FormActions, Spinner } from '../ui';
 import { fieldClass } from '../ui/fieldClasses';
 import useAsyncAction from '../../hooks/useAsyncAction';
+import { leerBorrador, guardarBorrador } from '../../hooks/useSinGuardar';
 import useAdjuntos from '../../hooks/useAdjuntos';
 import { teclasRadio, tabRadio } from '../../hooks/usePopover';
 import { SelectorAdjuntos } from './AdjuntosUI';
@@ -42,6 +43,11 @@ const ElegirPersona = ({ personas, cargando, onElegir, error }) => {
   );
 };
 
+// El reporte a medio escribir del colaborador: si la página se recarga, vuelve a abrirse con lo que llevaba.
+const CLAVE = 'reporte';
+const reporteGuardado = () => { try { return JSON.parse(leerBorrador(CLAVE)); } catch { return null; } };
+export const hayReporteSinEnviar = () => !!reporteGuardado();
+
 const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: susEquipos = {}, onEnviar, equipoInicial = null, deOtro = null, tickets = [], onVerTicket }) => {
   const [persona, setPersona] = useState(null);
   const [tomar, setTomar] = useState(true);
@@ -57,14 +63,25 @@ const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: sus
   const adj = useAdjuntos();
   const limpiarAdj = adj.limpiar;
   const listaRef = useRef(null);
+  const [recuperado, setRecuperado] = useState(false);
+  const conBorrador = !deOtro;
 
   useEffect(() => {
     if (isOpen) {
+      const g = conBorrador ? reporteGuardado() : null;
+      setRecuperado(!!g);
       setPersona(null); setTomar(true);
-      setCategoria(equipoInicial ? 'equipo' : ''); setEquipoId(equipoInicial ?? ''); setPuestoId('');
-      setDescripcion(''); setUrgencia('normal'); setErrores({}); reset(); limpiarAdj();
+      setCategoria(g?.categoria ?? (equipoInicial ? 'equipo' : '')); setEquipoId(g?.equipoId ?? equipoInicial ?? ''); setPuestoId(g?.puestoId ?? '');
+      setDescripcion(g?.descripcion ?? ''); setUrgencia(g?.urgencia ?? 'normal'); setErrores({}); reset(); limpiarAdj();
     }
-  }, [isOpen, equipoInicial, reset, limpiarAdj]);
+  }, [isOpen, equipoInicial, conBorrador, reset, limpiarAdj]);
+
+  // Se conserva mientras la ventana está abierta; al enviarlo o descartarlo se borra
+  useEffect(() => {
+    if (!conBorrador) return;
+    if (!isOpen) guardarBorrador(CLAVE, '');
+    else if (descripcion.trim()) guardarBorrador(CLAVE, JSON.stringify({ categoria, equipoId, puestoId, descripcion, urgencia }));
+  }, [conBorrador, isOpen, categoria, equipoId, puestoId, descripcion, urgencia]);
 
   // Si vino con el equipo elegido, la lista baja hasta él (puede estar al final)
   useEffect(() => {
@@ -84,7 +101,7 @@ const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: sus
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const err = validarTicket({ categoria, equipoId, descripcion, persona, deOtro: !!deOtro, faltaPuesto: variosPuestos && !puestoElegido });
+    const err = validarTicket({ categoria, equipoId: elegido?.id, descripcion, persona, deOtro: !!deOtro, faltaPuesto: variosPuestos && !puestoElegido });
     setErrores(err);
     if (Object.keys(err).length) return;
     run(() => onEnviar({ categoria, puesto: elegido?.puesto ?? (variosPuestos ? puestoElegido : puestos[0]) ?? null, equipo: elegido ?? null, descripcion, urgencia, archivos: adj.archivos }, { persona, tomar }),
@@ -103,8 +120,9 @@ const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: sus
   const sinCuenta = persona && !persona.uid;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} sucio={!!descripcion.trim() || adj.archivos.length > 0} title={deOtro ? 'Nuevo ticket' : 'Reportar un problema'}>
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!descripcion.trim() || adj.archivos.length > 0} title={deOtro ? 'Nuevo ticket' : 'Reportar un problema'}>
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        {recuperado && <p role="status" className="text-sm text-brand-slate bg-brand-bg rounded-xl px-3.5 py-3">Aquí está lo que habías escrito. Si tenías archivos, agrégalos otra vez.</p>}
         {deOtro && (persona ? (
           <div className="flex items-center gap-3 rounded-xl border border-brand-border bg-brand-bg/60 px-3.5 py-3">
             <div className="min-w-0 flex-1">
@@ -196,7 +214,7 @@ const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: sus
         {listo && (
           <div className="space-y-4 animate-reveal">
             <Field label={deOtro ? '¿Qué pasa?' : 'Cuéntanos qué pasa'} required error={errores.descripcion}>
-              <textarea value={descripcion} onChange={e => { setDescripcion(e.target.value); setErrores(p => ({ ...p, descripcion: '' })); }}
+              <textarea value={descripcion} onChange={e => { setDescripcion(e.target.value); if (conBorrador && !e.target.value.trim()) guardarBorrador(CLAVE, ''); setErrores(p => ({ ...p, descripcion: '' })); }}
                 placeholder={placeholder} autoFocus={!!equipoInicial} maxLength={2000} aria-invalid={!!errores.descripcion}
                 className={`${fieldClass} h-28 resize-none`} />
             </Field>

@@ -1,6 +1,7 @@
 import { CATEGORIAS, ESTADOS, CONDICIONES, CATEGORIAS_CON_CARGADOR } from '../config/constants';
 import { formatFecha, formatFechaHora, hoyLocal, isoDeTimestamp } from './format';
 import { cambiosLegibles, textoAnulado } from './historial';
+import { fechaDelTrabajo } from './report';
 
 // La librería de Excel (xlsx) pesa bastante y la mayoría de las visitas
 // nunca exportan/importan nada — se carga solo cuando de verdad se usa,
@@ -43,6 +44,8 @@ export const matchFromList = (value, list) => {
   if (!norm) return null;
   const exact = list.find(o => normalize(o) === norm);
   if (exact) return exact;
+  // "No disponible" o "sin uso" dicen lo contrario de lo que contienen
+  if (/^(no|sin)\b/.test(norm)) return null;
   const partial = list.find(o => normalize(o).includes(norm) || norm.includes(normalize(o)));
   return partial ?? null;
 };
@@ -137,14 +140,14 @@ export async function exportItemHistory(item) {
 }
 
 // ── Reporte por periodo (movimientos de todos los equipos) ─
-// `entries`: [{ timestamp, equipoNombre, equipoInv, user, action, changes }]
+// `entries`: [{ fecha, timestamp, equipoNombre, equipoInv, user, action, changes }], ya filtradas y en orden (ver utils/report.js)
 // `format`: 'xlsx' | 'csv' — CSV solo puede llevar una hoja, así que se
 // exporta únicamente "Movimientos" (no hay una segunda hoja que perder).
 export async function exportPeriodReport(entries, startDate, endDate, format = 'xlsx') {
   const XLSX = await loadXLSX();
-  const sorted = [...entries].sort((a, b) => b.timestamp.toMillis() - a.timestamp.toMillis());
-  const rows = sorted.map(e => ({
-    'Fecha':         e.timestamp?.toDate ? formatFechaHora(e.timestamp.toDate()) : '',
+  const rows = entries.map(e => ({
+    'Fecha del trabajo': formatFecha(fechaDelTrabajo(e)?.toDate?.()),
+    'Registrado el': e.timestamp?.toDate ? formatFechaHora(e.timestamp.toDate()) : '',
     'Equipo':        e.equipoNombre ? sanitizeCell(e.equipoNombre) : e.deEquipo ? '(equipo eliminado)' : '—',
     'N° Inventario': sanitizeCell(e.equipoInv ?? '—'),
     'Puesto':        sanitizeCell(e.puestoNombre ?? ''),
@@ -154,8 +157,8 @@ export async function exportPeriodReport(entries, startDate, endDate, format = '
   }));
 
   const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ Fecha: '', Equipo: 'Sin movimientos en este periodo', 'N° Inventario': '', Puesto: '', Usuario: '', 'Acción': '', Cambios: '' }]);
-  ws['!cols'] = [{ wch: 20 }, { wch: 28 }, { wch: 16 }, { wch: 24 }, { wch: 25 }, { wch: 40 }, { wch: 55 }];
+  const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Fecha del trabajo': '', 'Registrado el': '', Equipo: 'Sin movimientos en este periodo', 'N° Inventario': '', Puesto: '', Usuario: '', 'Acción': '', Cambios: '' }]);
+  ws['!cols'] = [{ wch: 17 }, { wch: 20 }, { wch: 28 }, { wch: 16 }, { wch: 24 }, { wch: 25 }, { wch: 40 }, { wch: 55 }];
   XLSX.utils.book_append_sheet(wb, ws, 'Movimientos');
 
   const filename = `reporte_inventario_${startDate}_a_${endDate}.${format}`;
@@ -174,6 +177,15 @@ const HEADER_MAP = {
   fechaIngreso: ['fecha de ingreso', 'fecha ingreso', 'fecha'],
   personaEncargada: ['persona encargada', 'encargado', 'persona a cargo'],
   observaciones: ['observaciones', 'observacion'],
+};
+
+// Columnas del archivo que hacen falta. Sin Nº ni serial no se puede saber qué equipo es cada fila.
+const NOMBRE_COLUMNA = Object.fromEntries(COLUMNS.map(c => [c.key, c.label]));
+const OBLIGATORIAS = ['nombre', 'numeroInventario', 'fechaIngreso'];
+export const revisarColumnas = (encabezados) => {
+  const hay = (key) => encabezados.some(h => HEADER_MAP[key].includes(normalize(h)));
+  const faltan = OBLIGATORIAS.filter(k => !hay(k)).map(k => NOMBRE_COLUMNA[k]);
+  return { faltan, sirve: hay('numeroInventario') || hay('numeroSerial') };
 };
 
 function findField(row, key) {
@@ -238,20 +250,29 @@ export function parseRow(row, index) {
   };
 }
 
+// Devuelve { filas, faltan }: `faltan` son las columnas obligatorias que el archivo no trae.
 export function parseInventoryExcel(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
     reader.onload = async (e) => {
+      let raw;
+      let encabezados;
       try {
         const XLSX = await loadXLSX();
         const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
         const sheet = wb.Sheets[wb.SheetNames[0]];
-        const raw = XLSX.utils.sheet_to_json(sheet, { defval: '' });
-        resolve(raw.map(parseRow));
+        raw = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+        encabezados = (XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' })[0] ?? []).map(String).filter(h => h.trim());
       } catch {
         reject(new Error('El archivo no parece ser un Excel válido.'));
+        return;
       }
+      const { faltan, sirve } = revisarColumnas(encabezados);
+      if (!encabezados.length) reject(new Error('La primera hoja del archivo está vacía.'));
+      else if (!sirve) reject(new Error(`La primera hoja no trae las columnas del inventario. Faltan: ${faltan.join(', ')}. En la primera fila encontré: ${encabezados.slice(0, 6).join(', ')}${encabezados.length > 6 ? '…' : ''}.`));
+      else if (!raw.length) reject(new Error('El archivo trae las columnas, pero ninguna fila con equipos.'));
+      else resolve({ filas: raw.map(parseRow), faltan });
     };
     reader.readAsArrayBuffer(file);
   });

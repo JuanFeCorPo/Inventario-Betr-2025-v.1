@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { codigoTicket, tituloTicket, ordenarTickets, pendientesTI, haceCuanto, validarTicket, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, firmaRespuesta, tituloPestana, tituloPestanaTI, avisoParaTI, novedadParaColaborador, personasParaTicket, reapertura, esMio, ticketRepetido, personasQueAtienden } from './tickets';
+import { codigoTicket, tituloTicket, ordenarTickets, pendientesTI, haceCuanto, validarTicket, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, firmaRespuesta, tituloPestana, tituloPestanaTI, avisoParaTI, novedadParaColaborador, personasParaTicket, reapertura, esMio, ticketRepetido, personasQueAtienden, meLoAsignaron, vuelveDeMantenimiento, estadoAlResolver } from './tickets';
 
 const ts = (ms) => ({ toMillis: () => ms });
 
@@ -160,8 +160,34 @@ describe('reasignar, míos y repetidos', () => {
     expect(ticketRepetido(t, '')).toBe(null);
   });
   it('personasQueAtienden: administradores activos, sin quien ya lo lleva', () => {
-    const u = [{ role: 'Administrador', nombre: 'Zoe' }, { role: 'Administrador', email: 'b@x' }, { role: 'Administrador', nombre: 'Ana', active: false }, { role: 'Lector', nombre: 'Leo' }];
-    expect(personasQueAtienden(u, 'Zoe')).toEqual(['b@x']);
+    const u = [{ id: '1', role: 'Administrador', nombre: 'Zoe', email: 'z@x' }, { id: '2', role: 'Administrador', email: 'b@x' }, { id: '3', role: 'Administrador', nombre: 'Ana', active: false }, { id: '4', role: 'Lector', nombre: 'Leo' }];
+    expect(personasQueAtienden(u, { tomadoPor: 'Zoe' })).toEqual([{ uid: '2', nombre: 'b@x', etiqueta: 'b@x' }]);
+    expect(personasQueAtienden(u, { tomadoPor: 'Zoe antes', tomadoPorUid: '1' }).map(p => p.uid)).toEqual(['2']);
+    const iguales = [{ id: '1', role: 'Administrador', nombre: 'Ana', email: 'a@x' }, { id: '2', role: 'Administrador', nombre: 'Ana', email: 'a2@x' }];
+    expect(personasQueAtienden(iguales, {}).map(p => p.etiqueta)).toEqual(['Ana (a@x)', 'Ana (a2@x)'].sort((a, b) => a.localeCompare(b, 'es')));
+  });
+  it('un ticket es de una cuenta: cambiar de nombre no lo pierde y un tocayo no lo ve', () => {
+    const t = { estado: 'en_proceso', tomadoPor: 'Ana', tomadoPorUid: '1' };
+    expect(esMio(t, { uid: '1', nombre: 'Ana María' })).toBe(true);
+    expect(esMio(t, { uid: '2', nombre: 'Ana' })).toBe(false);
+  });
+  it('lo que me asignan pide atención solo a mí, hasta que lo abro', () => {
+    const t = { estado: 'en_proceso', vistoPorTI: true, asignadoSinVer: '1', creadoPor: { nombre: 'Camila Demo' }, categoria: 'otro' };
+    expect(meLoAsignaron(t, '1')).toBe(true);
+    expect(pendientesTI([t], '1')).toHaveLength(1);
+    expect(pendientesTI([t], '2')).toHaveLength(0);
+    expect(pendientesTI([t])).toHaveLength(0);
+    expect(avisoParaTI(t, '1').titulo).toBe('Te asignaron un ticket');
+    expect(pendientesTI([{ ...t, asignadoSinVer: null }], '1')).toHaveLength(0);
+  });
+  it('resolver respeta lo último que se hizo con el equipo', () => {
+    const t = { puestoId: 'p1', equipoEnMantenimiento: true };
+    expect(vuelveDeMantenimiento(t, { estado: 'En Mantenimiento' })).toBe(true);
+    expect(vuelveDeMantenimiento(t, { estado: 'De Baja' })).toBe(false);
+    expect(vuelveDeMantenimiento(t, null)).toBe(false);
+    expect(estadoAlResolver(t, { puestoId: 'p1', personaEncargada: 'Optimización #1' })).toBe('En Uso');
+    expect(estadoAlResolver(t, { personaEncargada: 'Betrmedia' })).toBe('Disponible');
+    expect(estadoAlResolver({}, { personaEncargada: 'Ana' })).toBe('En Uso');
   });
   it('quienAtiende no muestra a quien lo llevaba antes de pasarlo', () => {
     const t = { tomadoPor: 'nuevo@x.com', mensajes: [{ autor: 'ti', nombre: 'Ana Ruiz' }, { autor: 'ti', nombre: 'Ana Ruiz', reasignado: true }] };

@@ -10,6 +10,7 @@ import { agruparPuestos } from '../../utils/puestos';
 import { vaEnCronograma } from '../../utils/maintenance';
 import { soloCambios } from '../../utils/historial';
 import { DuplicateWarningModal } from './OtherModals';
+import useAsyncAction from '../../hooks/useAsyncAction';
 
 // Select nativo (mantiene validación/teclado del navegador) con flecha propia
 // en vez de la del sistema operativo, que se veía enorme e inconsistente.
@@ -50,8 +51,7 @@ const paraGuardar = (crudo) => {
 const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puestos = [], encargados = [], onAddEncargado, puesto = null, onAbrirPuesto, onTrasladar }) => {
   const [item, setItem] = useState({});
   const [motivoEstado, setMotivoEstado] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+  const { busy: saving, error, run, reset } = useAsyncAction();
   const [errors, setErrors] = useState({});
   const [conflicts, setConflicts] = useState([]);
   const [specsOpen, setSpecsOpen] = useState(false);
@@ -66,9 +66,8 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puest
 
   useEffect(() => {
     if (!isOpen) return;
-    setError('');
+    reset();
     setErrors({});
-    setSaving(false);
     setMotivoEstado('');
     setConflicts([]);
     setSpecsOpen(!!currentItem && CAMPOS_ESPECIFICACIONES.some(({ key }) => currentItem[key]));
@@ -79,7 +78,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puest
       : { ...NUEVO, fechaIngreso: hoyLocal() };
     setItem(next);
     initial.current = JSON.stringify(next);
-  }, [isOpen, currentItem]);
+  }, [isOpen, currentItem, reset]);
 
   const handleChange = e => {
     const { name, type, checked, value } = e.target;
@@ -111,7 +110,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puest
   const handleSave = (e) => {
     e.preventDefault();
     if (saving) return;
-    setError('');
+    reset();
 
     const found = validate();
     setErrors(found);
@@ -127,36 +126,29 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puest
   };
 
   const persist = async () => {
-    if (saving) return;
     setConflicts([]);
-    setSaving(true);
-    try {
-      // Al editar se guarda solo lo que se cambió: el resto pudo cambiar mientras el formulario estaba abierto
-      const data = currentItem ? { id: currentItem.id, ...soloCambios(paraGuardar(JSON.parse(initial.current)), paraGuardar(item)) } : paraGuardar(item);
-      if (data.fechaIngreso) data.fechaIngreso = Timestamp.fromDate(fechaDeISO(data.fechaIngreso));
+    // Al editar se guarda solo lo que se cambió: el resto pudo cambiar mientras el formulario estaba abierto
+    const data = currentItem ? { id: currentItem.id, ...soloCambios(paraGuardar(JSON.parse(initial.current)), paraGuardar(item)) } : paraGuardar(item);
+    if (data.fechaIngreso) data.fechaIngreso = Timestamp.fromDate(fechaDeISO(data.fechaIngreso));
+    const otro = otroMas.current;
+    const ok = await run(async () => {
       // En un puesto, el Encargado lo define el puesto: aquí no se escribe
       if (puesto || elegido) delete data.personaEncargada;
       else if (data.personaEncargada?.trim()) await onAddEncargado?.(data.personaEncargada);
-      await onSave(data, motivoEstado, { puesto: elegido, otro: otroMas.current });
-      if (otroMas.current) {
-        // Lo que suele repetirse en una tanda se conserva; lo propio de cada equipo se limpia
-        const next = { ...NUEVO, categoria: item.categoria, estado: item.estado, condicion: item.condicion, fechaIngreso: item.fechaIngreso };
-        setItem(next);
-        initial.current = JSON.stringify(next);
-        setPuestoId('');
-        setSaving(false);
-        requestAnimationFrame(() => formRef.current?.querySelector('[name="nombre"]')?.focus());
-      }
-    } catch (err) {
-      console.error(err);
-      setError('No se pudo guardar. Revisa tu conexión o tus permisos e inténtalo de nuevo.');
-      setSaving(false);
-    }
+      await onSave(data, motivoEstado, { puesto: elegido, otro });
+    }, 'No se pudo guardar. Revisa tu conexión o tus permisos e inténtalo de nuevo.');
+    if (!ok || !otro) return;
+    // Lo que suele repetirse en una tanda se conserva; lo propio de cada equipo se limpia
+    const next = { ...NUEVO, categoria: item.categoria, estado: item.estado, condicion: item.condicion, fechaIngreso: item.fechaIngreso };
+    setItem(next);
+    initial.current = JSON.stringify(next);
+    setPuestoId('');
+    requestAnimationFrame(() => formRef.current?.querySelector('[name="nombre"]')?.focus());
   };
 
   return (
     <>
-    <Modal isOpen={isOpen} onClose={onClose} sucio={isDirty && !saving} title={currentItem ? 'Modificar equipo' : 'Añadir equipo'}>
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={saving && !error} sucio={isDirty && !saving} title={currentItem ? 'Modificar equipo' : 'Añadir equipo'}>
       <form ref={formRef} onSubmit={handleSave} noValidate>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
@@ -211,7 +203,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puest
             <div>
               <p className="text-xs font-semibold text-brand-slate mb-1.5">Encargado</p>
               <p className="flex items-center gap-2 text-sm font-medium text-brand-ink py-1">
-                <Monitor size={15} className="text-brand-slate flex-shrink-0" aria-hidden="true" /> {puesto.nombre}
+                <Monitor size={15} className="text-brand-slate flex-shrink-0" aria-hidden="true" /> {puesto.nombre}{puesto.archivado ? ' (archivado)' : ''}
               </p>
               <p className="text-xs text-brand-gray">Lo define su puesto. Para cambiarlo, traslada el equipo.</p>
               <div className="flex gap-2 mt-2">

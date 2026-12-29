@@ -24,7 +24,7 @@ import useToast from '../hooks/useToast';
 import useAvisosRespuesta from '../hooks/useAvisosRespuesta';
 import useNavegacion from '../hooks/useNavegacion';
 import { iconoCasilla } from '../components/puestos/casillaIcons';
-import ReportarModal from '../components/tickets/ReportarModal';
+import ReportarModal, { hayReporteSinEnviar } from '../components/tickets/ReportarModal';
 import { Conversacion, CampoMensaje } from '../components/tickets/TicketUI';
 import Avatar from '../components/shell/Avatar';
 import AvisoConexion from '../components/shell/AvisoConexion';
@@ -270,7 +270,7 @@ const ColaboradorScreen = ({ db, user, onLogout }) => {
   const primerNombre = (user.nombre || '').trim().split(/\s+/)[0];
   const { puestos, equipos, loading: cargandoPuesto } = useMiPuesto(db, user);
   const { tickets, loading: cargandoTickets, crear, comentar, marcarVisto } = useMisTickets(db, user);
-  const [reportar, setReportar] = useState({ open: false, equipoId: null });
+  const [reportar, setReportar] = useState(() => ({ open: hayReporteSinEnviar(), equipoId: null }));
   // El ticket abierto está en la dirección: Atrás lo cierra y recargar lo vuelve a abrir
   const { nav, navegar, atras } = useNavegacion();
   const abiertoId = nav.params.ticketId ?? null;

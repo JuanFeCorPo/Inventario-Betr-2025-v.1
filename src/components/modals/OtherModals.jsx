@@ -38,7 +38,7 @@ export const DeactivateModal = ({ isOpen, onClose, onDeactivate, item, puesto = 
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} sucio={!!reason.trim()} title="Dar de baja equipo" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!reason.trim()} title="Dar de baja equipo" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="rounded-xl border border-brand-border bg-brand-bg/60 px-3.5 py-3">
           <p className="text-sm font-semibold text-brand-ink break-words">{ver.item?.nombre}</p>
@@ -138,7 +138,7 @@ export const DeleteConfirmModal = ({ isOpen, onClose, onConfirm, itemName, puest
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Eliminar equipo" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} title="Eliminar equipo" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <p className="text-brand-slate text-sm">
           El equipo sale del inventario. Tendrás unos segundos para deshacerlo.
@@ -193,7 +193,7 @@ export const CambiarEstadoModal = ({ isOpen, onClose, lista = [], onConfirm }) =
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} sucio={!!motivo.trim()} title={`Cambiar el estado de ${lista.length} equipo${lista.length === 1 ? '' : 's'}`} size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!motivo.trim()} title={`Cambiar el estado de ${lista.length} equipo${lista.length === 1 ? '' : 's'}`} size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <ul aria-label="Equipos elegidos" className="max-h-36 overflow-y-auto rounded-xl border border-brand-border bg-brand-bg/60 divide-y divide-brand-border">
           {lista.map(({ item }) => (

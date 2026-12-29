@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalize, matchFromList, parseRow, sanitizeCell } from './excel';
+import { normalize, matchFromList, parseRow, sanitizeCell, revisarColumnas } from './excel';
 import { CATEGORIAS, ESTADOS } from '../config/constants';
 
 describe('sanitizeCell', () => {
@@ -37,9 +37,22 @@ describe('matchFromList', () => {
     expect(matchFromList('laptop', CATEGORIAS)).toBe('Laptops');
   });
 
+  it('"No disponible" no es Disponible', () => {
+    expect(matchFromList('No disponible', ESTADOS)).toBeNull();
+    expect(parseRow({ Estado: 'No disponible' }, 0).warnings).toHaveLength(1);
+  });
+
   it('devuelve null si no hay ninguna coincidencia razonable', () => {
     expect(matchFromList('xyz123', CATEGORIAS)).toBeNull();
     expect(matchFromList('', CATEGORIAS)).toBeNull();
+  });
+});
+
+describe('revisarColumnas', () => {
+  it('dice qué falta y si el archivo sirve', () => {
+    expect(revisarColumnas(['Nombre', 'N° Inventario', 'Fecha de Ingreso'])).toEqual({ faltan: [], sirve: true });
+    expect(revisarColumnas(['N° Serial', 'Estado'])).toEqual({ faltan: ['Nombre', 'N° Inventario', 'Fecha de Ingreso'], sirve: true });
+    expect(revisarColumnas(['Producto', 'Precio']).sirve).toBe(false);
   });
 });
 

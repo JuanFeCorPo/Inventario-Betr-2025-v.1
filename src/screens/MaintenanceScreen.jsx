@@ -8,13 +8,13 @@
 // ─────────────────────────────────────────────
 
 import { useState, useEffect, useMemo } from 'react';
-import { ArrowLeft, CheckCircle2, Loader2, Laptop, Cpu, ListChecks, X } from 'lucide-react';
-import { Button, EmptyState } from '../components/ui';
+import { ArrowLeft, AlertTriangle, CheckCircle2, Loader2, Laptop, Cpu, ListChecks, X } from 'lucide-react';
+import { Button, EmptyState, Spinner } from '../components/ui';
 import { formatFecha } from '../utils/format';
 import useInventory from '../hooks/useInventory';
 import usePuestos from '../hooks/usePuestos';
 import useToast from '../hooks/useToast';
-import { groupMaintenanceByUrgency, GRUPOS_URGENCIA, proximoTrasRegistrar } from '../utils/maintenance';
+import { groupMaintenanceByUrgency, GRUPOS_URGENCIA, proximoTrasRegistrar, olvidadosPorArchivo } from '../utils/maintenance';
 import { ubicacionEquipo } from '../utils/puestos';
 import { teclasRadio, tabRadio } from '../hooks/usePopover';
 import { MantenimientoModal } from '../components/puestos/PuestoModals';
@@ -131,7 +131,7 @@ const esCelular = () => window.matchMedia('(max-width: 639px), (max-height: 500p
 const MaintenanceScreen = ({ db, user, onBack, nav, onReflejar }) => {
   const isAdmin = user.role === 'Administrador';
   const { items, loading, registrarEvento: registrarEnEquipo } = useInventory(db, user);
-  const { puestos, archivados, loading: cargandoPuestos, registrarEvento: registrarEnPuesto, registrarPreventivos } = usePuestos(db, user);
+  const { puestos, archivados, loading: cargandoPuestos, registrarEvento: registrarEnPuesto, registrarPreventivos, incluirEnMantenimiento } = usePuestos(db, user);
   const [vista, setVista] = useState(() => (VISTAS.some(([k]) => k === nav.params.ver) ? nav.params.ver : esCelular() ? 'urgencia' : 'cronograma'));
   useEffect(() => { onReflejar({ ver: vista === (esCelular() ? 'urgencia' : 'cronograma') ? '' : vista }); }, [vista, onReflejar]);
   const [target, setTarget] = useState(null); // { item, info?, ubic, fechaInicial? }
@@ -155,6 +155,21 @@ const MaintenanceScreen = ({ db, user, onBack, nav, onReflejar }) => {
     rows.forEach(({ item }) => (si ? s.add(item.id) : s.delete(item.id)));
     return s;
   });
+  // Salieron de un puesto archivado sin volver a pedir mantenimiento (pasaba hasta diciembre de 2026)
+  const olvidados = useMemo(() => (loading || cargandoPuestos ? [] : olvidadosPorArchivo(items, archivados)), [items, archivados, loading, cargandoPuestos]);
+  const [incluyendo, setIncluyendo] = useState(false);
+  const incluir = async () => {
+    const n = olvidados.length;
+    setIncluyendo(true);
+    try {
+      const deshacer = await incluirEnMantenimiento(olvidados);
+      showToast(n === 1 ? 'El equipo vuelve a pedir mantenimiento' : `${n} equipos vuelven a pedir mantenimiento`, { action: { label: 'Deshacer', onClick: async () => {
+        try { await deshacer(); showToast('Siguen sin pedir mantenimiento'); }
+        catch { showToast('No se pudo deshacer. Revisa tu conexión e inténtalo de nuevo.'); }
+      } } });
+    } catch (e) { console.error(e); showToast('No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.'); }
+    finally { setIncluyendo(false); }
+  };
   const cerrarModal = () => { setTarget(null); setRegistrarVarios(false); };
 
   // Si falla, el error se propaga al modal (que lo muestra y deja reintentar).
@@ -208,6 +223,17 @@ const MaintenanceScreen = ({ db, user, onBack, nav, onReflejar }) => {
             </Button>
           )}
         </header>
+
+        {isAdmin && olvidados.length > 0 && (
+          <section aria-label="Equipos sin mantenimiento" className="flex flex-wrap items-center gap-x-4 gap-y-3 mb-4 px-4 py-3.5 rounded-2xl border border-amber-200 bg-amber-50 text-amber-900">
+            <AlertTriangle size={18} className="flex-shrink-0" aria-hidden="true" />
+            <div className="min-w-0 flex-1 basis-60 text-sm">
+              <p className="font-semibold">{olvidados.length === 1 ? 'Un equipo salió' : `${olvidados.length} equipos salieron`} de un puesto archivado y no {olvidados.length === 1 ? 'está' : 'están'} pidiendo mantenimiento</p>
+              <p className="text-xs mt-0.5 break-words">{olvidados.slice(0, 6).map(i => i.numeroInventario || i.nombre).join(', ')}{olvidados.length > 6 ? ` y ${olvidados.length - 6} más` : ''}</p>
+            </div>
+            <Button variant="secondary" size="sm" disabled={incluyendo} onClick={incluir} className="flex items-center gap-1.5">{incluyendo && <Spinner size="sm" tone="dark" />} Volver a pedirlo</Button>
+          </section>
+        )}
 
         {loading || cargandoPuestos ? (
           <div className="flex flex-col items-center gap-3 py-16 text-brand-gray">

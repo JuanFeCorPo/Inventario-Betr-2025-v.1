@@ -7,7 +7,7 @@
 
 import { useState, useEffect } from 'react';
 import {
-  collection, doc, getDoc, getDocs, addDoc, updateDoc, deleteDoc, deleteField, setDoc,
+  collection, doc, getDoc, getDocs, addDoc, updateDoc, deleteField,
   query, Timestamp, writeBatch,
 } from 'firebase/firestore';
 import { escuchar } from './useConexion';
@@ -86,6 +86,8 @@ const useInventory = (db, user) => {
         data.motivo_baja = deleteField();
         action = action.replace('Equipo modificado.', 'Equipo reactivado tras una baja.');
       }
+      // Si alguien decide a mano si pide mantenimiento, ya no depende de que su puesto esté archivado
+      if ('sinMantenimiento' in data && oldData.sinMantenimientoPorArchivo) data.sinMantenimientoPorArchivo = deleteField();
       await updateDoc(ref, data);
       if (changes.length > 0) {
         const entry = { timestamp: Timestamp.now(), user: user.email, action, changes };
@@ -162,14 +164,17 @@ const useInventory = (db, user) => {
   // ── Importar desde Excel ─────────────────────
   // `nuevos`: filas para crear. `actualizar`: [{ existente, cambios }] (ver utils/importar.js).
   // Va por lotes: si uno falla, los anteriores quedan guardados y ya salen como existentes al reintentar.
-  // Devuelve Deshacer.
-  const importItems = async ({ nuevos, actualizar }) => {
+  // `hecho`: { creados, actualizados }, lo que ya quedó guardado. Si un intento falla a la mitad, el siguiente
+  // sigue sumando ahí. Devuelve Deshacer, que quita todo lo de esa lista.
+  const importItems = async ({ nuevos, actualizar }, hecho = { creados: [], actualizados: [] }) => {
     const LOTE = 200; // 2 escrituras por fila (equipo + historial); Firestore admite 500 por lote
-    const enLotes = async (lista, escribir) => {
+    const enLotes = async (lista, escribir, guardado = () => {}) => {
       for (let i = 0; i < lista.length; i += LOTE) {
         const batch = writeBatch(db);
-        lista.slice(i, i + LOTE).forEach(x => escribir(batch, x));
+        const parte = lista.slice(i, i + LOTE);
+        const escritos = parte.map(x => escribir(batch, x));
         await batch.commit();
+        guardado(parte, escritos);
       }
     };
     const log = (batch, id, entry) => {
@@ -178,25 +183,25 @@ const useInventory = (db, user) => {
       return ref;
     };
     const valor = (k, v) => (k === 'fechaIngreso' ? Timestamp.fromDate(fechaDeISO(v)) : v);
-    const creados = [];
     await enLotes(nuevos, (batch, fila) => {
       const ref = doc(collection(db, EQUIPOS_PATH));
       batch.set(ref, {
         ...fila, fechaIngreso: valor('fechaIngreso', fila.fechaIngreso),
         addedBy: user.uid, addedByEmail: user.email, createdAt: Timestamp.now(), estadoDesde: Timestamp.now(),
       });
-      creados.push([ref, log(batch, ref.id, { action: 'Equipo importado desde Excel.' })]);
-    });
+      return [ref, log(batch, ref.id, { action: 'Equipo importado desde Excel.' })];
+    }, (_, refs) => hecho.creados.push(...refs));
     await enLotes(actualizar, (batch, { existente, cambios }) => {
       batch.update(doc(db, EQUIPOS_PATH, existente.id), {
         ...Object.fromEntries(cambios.map(c => [c.field, valor(c.field, c.to)])),
         ...(cambios.some(c => c.field === 'estado') ? { estadoDesde: Timestamp.now() } : {}),
       });
       log(batch, existente.id, { action: 'Equipo actualizado desde Excel.', changes: cambios });
-    });
+    }, (parte) => hecho.actualizados.push(...parte));
+    const { creados, actualizados } = hecho;
     return async () => {
       await enLotes(creados, (batch, refs) => refs.forEach(r => batch.delete(r)));
-      await enLotes(actualizar, (batch, { existente, cambios }) => {
+      await enLotes(actualizados, (batch, { existente, cambios }) => {
         const campos = cambios.map(c => c.field);
         if (campos.includes('estado')) campos.push('estadoDesde');
         batch.update(doc(db, EQUIPOS_PATH, existente.id), Object.fromEntries(campos.map(k => [k, existente[k] ?? deleteField()])));
@@ -206,45 +211,45 @@ const useInventory = (db, user) => {
   };
 
   // ── Eliminar (queda registro en equipos_eliminados) ──
+  // El equipo, su constancia y su historial van en el mismo lote: se elimina todo o nada.
   // Devuelve una copia (datos + historial) para poder deshacer con restoreItem.
+  const POR_LOTE = 450; // Firestore admite 500 escrituras por lote
   const deleteItem = async (id) => {
     const ref  = doc(db, EQUIPOS_PATH, id);
-    const snap = await getDoc(ref);
-    let backup = null;
-    if (snap.exists()) {
-      const data = snap.data();
-      const tombstone = await addDoc(collection(db, EQUIPOS_ELIMINADOS_PATH), {
-        ...data,
-        originalId: id,
-        deletedBy: user.email,
-        deletedAt: Timestamp.now(),
-      });
-      backup = { id, data, history: [], tombstoneId: tombstone.id };
+    const [snap, historial] = await Promise.all([getDoc(ref), getDocs(collection(db, EQUIPOS_PATH, id, HISTORIAL))]);
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    const constancia = doc(collection(db, EQUIPOS_ELIMINADOS_PATH));
+    const batch = writeBatch(db);
+    batch.set(constancia, { ...data, originalId: id, deletedBy: user.email, deletedAt: Timestamp.now() });
+    batch.delete(ref);
+    const refs = historial.docs.map(d => doc(db, EQUIPOS_PATH, id, HISTORIAL, d.id));
+    refs.slice(0, POR_LOTE).forEach(r => batch.delete(r));
+    await batch.commit();
+    for (let i = POR_LOTE; i < refs.length; i += POR_LOTE) {
+      const resto = writeBatch(db);
+      refs.slice(i, i + POR_LOTE).forEach(r => resto.delete(r));
+      await resto.commit();
     }
-    const historialSnap = await getDocs(collection(db, EQUIPOS_PATH, id, HISTORIAL));
-    if (backup) backup.history = historialSnap.docs.map(d => d.data());
-    if (!historialSnap.empty) {
-      const cleanupBatch = writeBatch(db);
-      historialSnap.docs.forEach(d => cleanupBatch.delete(d.ref));
-      await cleanupBatch.commit();
-    }
-    await deleteDoc(ref);
-    return backup;
+    return { id, data, history: historial.docs.map(d => ({ id: d.id, datos: d.data() })), tombstoneId: constancia.id };
   };
 
   // ── Deshacer eliminar: vuelve el equipo con su mismo id e historial ──
   const restoreItem = async (backup) => {
     if (!backup) return;
-    await setDoc(doc(db, EQUIPOS_PATH, backup.id), backup.data);
-    for (const entry of backup.history) {
-      await addDoc(collection(db, EQUIPOS_PATH, backup.id, HISTORIAL), entry);
+    const { id, data, history, tombstoneId } = backup;
+    const entrada = (batch, h) => batch.set(doc(db, EQUIPOS_PATH, id, HISTORIAL, h.id), h.datos);
+    const batch = writeBatch(db);
+    batch.set(doc(db, EQUIPOS_PATH, id), data);
+    batch.set(doc(collection(db, EQUIPOS_PATH, id, HISTORIAL)), { timestamp: Timestamp.now(), user: user.email, action: 'Equipo restaurado tras eliminarse por error.' });
+    batch.delete(doc(db, EQUIPOS_ELIMINADOS_PATH, tombstoneId));
+    history.slice(0, POR_LOTE).forEach(h => entrada(batch, h));
+    await batch.commit();
+    for (let i = POR_LOTE; i < history.length; i += POR_LOTE) {
+      const resto = writeBatch(db);
+      history.slice(i, i + POR_LOTE).forEach(h => entrada(resto, h));
+      await resto.commit();
     }
-    await addDoc(collection(db, EQUIPOS_PATH, backup.id, HISTORIAL), {
-      timestamp: Timestamp.now(),
-      user: user.email,
-      action: 'Equipo restaurado tras eliminarse por error.',
-    });
-    await deleteDoc(doc(db, EQUIPOS_ELIMINADOS_PATH, backup.tombstoneId));
   };
 
   return { items, loading, saveItem, deleteItem, restoreItem, importItems, addNote, registrarEvento, completarCargadores };

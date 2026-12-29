@@ -32,7 +32,7 @@ const CargadoresModal = ({ isOpen, onClose, items, onConfirm }) => {
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Completar cargadores">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} title="Completar cargadores">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {propuestas.length === 0 ? (
           <div className="flex items-start gap-3 p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-100">

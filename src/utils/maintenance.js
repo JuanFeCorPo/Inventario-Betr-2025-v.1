@@ -36,6 +36,12 @@ export function aplicaMantenimiento(item) {
     && item?.estado !== 'Fuera de Servicio';
 }
 
+// Quedaron "sin mantenimiento" al archivar su puesto y ya no están en uno archivado: nadie los está pidiendo.
+export const olvidadosPorArchivo = (items, archivados) => {
+  const ids = new Set(archivados.map(p => p.id));
+  return items.filter(i => i.sinMantenimientoPorArchivo && i.sinMantenimiento === true && i.estado !== 'De Baja' && !ids.has(i.puestoId));
+};
+
 // Días de calendario entre dos fechas, sin importar la hora: un equipo que
 // vence hoy da 0 aunque ya haya pasado la hora de su fecha (antes daba -1).
 const inicioDelDia = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());

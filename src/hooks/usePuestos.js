@@ -10,14 +10,11 @@ import {
 } from 'firebase/firestore';
 import { escuchar } from './useConexion';
 import { PUESTOS_PATH, EQUIPOS_PATH } from '../config/firebase';
-import { CATEGORIAS_CON_MANTENIMIENTO } from '../config/constants';
+import { CATEGORIAS_CON_MANTENIMIENTO, ENCARGADO_SIN_PUESTO } from '../config/constants';
 import { esElMismo, ultimoTrasAnular } from '../utils/historial';
 import { etiquetaEquipo, limpiarPersonas, casillaDe, recientesPrimero, moverPersonas, nombresPersonas, archivadosRecientesPrimero } from '../utils/puestos';
 
 const HISTORIAL = 'historial';
-// Encargado que queda en el inventario cuando un equipo sale de un puesto
-// (es el valor que ya se usa para los equipos de stock).
-export const ENCARGADO_SIN_PUESTO = 'Betrmedia';
 
 // Fecha 'YYYY-MM-DD' del formulario → Timestamp a mediodía local (evita saltos de día por zona horaria).
 const fechaATimestamp = (fecha) => {
@@ -39,6 +36,8 @@ const usePuestos = (db, user) => {
   // Los archivados (el "portátiles backup" de las hojas de Sheets) no salen en la lista normal.
   const puestos = useMemo(() => todos.filter(p => !p.eliminado && !p.archivado), [todos]);
   const archivados = useMemo(() => archivadosRecientesPrimero(todos.filter(p => !p.eliminado && p.archivado)), [todos]);
+  // Solo para nombrarlos (el reporte por periodo): ya no se ven en la app
+  const eliminados = useMemo(() => todos.filter(p => p.eliminado), [todos]);
   // Para no volver a ofrecer la importación si ya se hizo (aunque luego se eliminen puestos)
   const hayImportados = useMemo(() => todos.some(p => p.origen === 'hoja-de-vida'), [todos]);
 
@@ -63,7 +62,7 @@ const usePuestos = (db, user) => {
   // Cada acción devuelve una función que deja los equipos como estaban y borra
   // los registros que creó en la hoja del puesto (el historial del equipo no se
   // borra: queda la nota "Se deshizo…").
-  const CAMPOS_REVERSIBLES = ['puestoId', 'personaEncargada', 'estado', 'estadoDesde', 'condicion', 'casilla'];
+  const CAMPOS_REVERSIBLES = ['puestoId', 'personaEncargada', 'estado', 'estadoDesde', 'condicion', 'casilla', 'sinMantenimiento', 'sinMantenimientoPorArchivo'];
   const foto = (e) => ({ id: e.id, ...Object.fromEntries(CAMPOS_REVERSIBLES.map(k => [k, e[k]])) });
   const conDeshacer = (fotos, refs, que) => async () => {
     const batch = writeBatch(db);
@@ -105,9 +104,12 @@ const usePuestos = (db, user) => {
     return puestoId;
   };
 
+  // Archivar un puesto apaga el mantenimiento de su computador. Al salir de ahí, por cualquier camino, lo vuelve a pedir.
+  const vuelveAMantenimiento = (e) => (e.sinMantenimientoPorArchivo ? { sinMantenimiento: deleteField(), sinMantenimientoPorArchivo: deleteField() } : {});
+
   // Datos que recibe un equipo al entrar a un puesto (en la casilla elegida).
   const entrarAlPuesto = (equipo, puesto, casilla) => {
-    const changes = { puestoId: puesto.id, personaEncargada: puesto.nombre };
+    const changes = { puestoId: puesto.id, personaEncargada: puesto.nombre, ...vuelveAMantenimiento(equipo) };
     if (casilla && casillaDe({ ...equipo, casilla: undefined }) !== casilla) changes.casilla = casilla;
     else if (equipo.casilla) changes.casilla = deleteField();
     if (equipo.estado === 'Disponible') {
@@ -120,7 +122,7 @@ const usePuestos = (db, user) => {
 
   // Datos que recibe un equipo al salir de un puesto.
   const salirDelPuesto = (equipo, estado) => {
-    const changes = { puestoId: deleteField(), personaEncargada: ENCARGADO_SIN_PUESTO };
+    const changes = { puestoId: deleteField(), personaEncargada: ENCARGADO_SIN_PUESTO, ...vuelveAMantenimiento(equipo) };
     if (estado && estado !== equipo.estado) { changes.estado = estado; changes.estadoDesde = now(); }
     return changes;
   };
@@ -205,6 +207,15 @@ const usePuestos = (db, user) => {
       equipoLog(batch, e.id, `${vuelve ? 'Equipo reactivado tras una baja.' : 'Equipo modificado.'}${motivoTxt}`, { changes: [{ field: 'estado', from: e.estado ?? '', to: estado }] });
     });
     return deshacerLote(lista.map(fotoBaja), [], `cambiar el estado a ${estado}.`);
+  };
+
+  // Los que salieron de un puesto archivado antes de que eso les devolviera el mantenimiento (ver olvidadosPorArchivo)
+  const incluirEnMantenimiento = async (items) => {
+    await enLotes(items, (batch, e) => {
+      batch.update(doc(db, EQUIPOS_PATH, e.id), vuelveAMantenimiento(e));
+      equipoLog(batch, e.id, 'Vuelve a pedir mantenimiento: ya no está en un puesto archivado.');
+    });
+    return deshacerLote(items.map(foto), [], 'volver a pedir mantenimiento.');
   };
 
   // ── Reemplazar un equipo por otro ────────────
@@ -437,8 +448,6 @@ const usePuestos = (db, user) => {
   // Archivar NO borra nada: el puesto sale de la lista y queda en "Archivados" con su hoja de
   // vida completa, y sus equipos se quedan dentro de ella (Disponibles, sin pedir mantenimiento).
   // Así, cuando el portátil se vuelve a usar, "Volver a usar" trae la misma hoja con su historial.
-  const FOTO_EQUIPO = [...CAMPOS_REVERSIBLES, 'sinMantenimiento', 'sinMantenimientoPorArchivo'];
-  const fotoEquipo = (e) => ({ id: e.id, ...Object.fromEntries(FOTO_EQUIPO.map(k => [k, e[k]])) });
   const FOTO_PUESTO = ['archivado', 'archivadoAt', 'archivadoPor', 'archivadoMotivo', 'archivadoPersonas', 'personas', 'correos'];
   const fotoPuesto = (p) => ({ id: p.id, ...Object.fromEntries(FOTO_PUESTO.map(k => [k, p[k]])) });
   const restaurar = (batch, ref, antes) =>
@@ -473,7 +482,7 @@ const usePuestos = (db, user) => {
     const batch = writeBatch(db);
     const ref = marcarArchivo(batch, puesto, equiposDelPuesto, motivo, puesto.personas ?? []);
     await batch.commit();
-    return deshacerCambio({ equipos: equiposDelPuesto.map(fotoEquipo), puestos: [fotoPuesto(puesto)], refs: [ref], que: `archivar el puesto "${puesto.nombre}".` });
+    return deshacerCambio({ equipos: equiposDelPuesto.map(foto), puestos: [fotoPuesto(puesto)], refs: [ref], que: `archivar el puesto "${puesto.nombre}".` });
   };
 
   const reactivarPuesto = async (puesto, equiposDelPuesto = []) => {
@@ -482,15 +491,14 @@ const usePuestos = (db, user) => {
       archivado: deleteField(), archivadoAt: deleteField(), archivadoPor: deleteField(), archivadoMotivo: deleteField(), archivadoPersonas: deleteField(),
     });
     for (const e of equiposDelPuesto) {
-      const c = { personaEncargada: puesto.nombre };
+      const c = { personaEncargada: puesto.nombre, ...vuelveAMantenimiento(e) };
       if (e.estado === 'Disponible') { c.estado = 'En Uso'; c.estadoDesde = now(); }
-      if (e.sinMantenimientoPorArchivo) { c.sinMantenimiento = deleteField(); c.sinMantenimientoPorArchivo = deleteField(); }
       batch.update(doc(db, EQUIPOS_PATH, e.id), c);
       equipoLog(batch, e.id, `El puesto "${puesto.nombre}" volvió a usarse: el equipo sale del backup.`);
     }
     const ref = puestoLog(batch, puesto.id, { tipo: 'nota', descripcion: 'Puesto vuelto a usar.' });
     await batch.commit();
-    return deshacerCambio({ equipos: equiposDelPuesto.map(fotoEquipo), puestos: [fotoPuesto(puesto)], refs: [ref], que: `volver a usar el puesto "${puesto.nombre}".` });
+    return deshacerCambio({ equipos: equiposDelPuesto.map(foto), puestos: [fotoPuesto(puesto)], refs: [ref], que: `volver a usar el puesto "${puesto.nombre}".` });
   };
 
   // ── Pasar a otro puesto (la persona y lo que usaba) ──
@@ -522,12 +530,12 @@ const usePuestos = (db, user) => {
     }
     await batch.commit();
     return deshacerCambio({
-      equipos: [...equipos, ...(archivar ? restantes : [])].map(fotoEquipo),
+      equipos: [...equipos, ...(archivar ? restantes : [])].map(foto),
       puestos: [fotoPuesto(origen), fotoPuesto(destino)], refs, que: `pasar de "${origen.nombre}" a "${destino.nombre}".`,
     });
   };
 
-  return { puestos, archivados, hayImportados, loading, archivarPuesto, reactivarPuesto, pasarAOtroPuesto, eliminarPuesto, savePuesto, asignarEquipo, asignarVarios, darDeBaja, cambiarEstado, retirarEquipo, reemplazarEquipo, trasladarEquipo, registrarEvento, registrarPreventivos, anularRegistro, importarHojas };
+  return { puestos, archivados, eliminados, hayImportados, incluirEnMantenimiento, loading, archivarPuesto, reactivarPuesto, pasarAOtroPuesto, eliminarPuesto, savePuesto, asignarEquipo, asignarVarios, darDeBaja, cambiarEstado, retirarEquipo, reemplazarEquipo, trasladarEquipo, registrarEvento, registrarPreventivos, anularRegistro, importarHojas };
 };
 
 // Historial en vivo de un puesto, más reciente primero.

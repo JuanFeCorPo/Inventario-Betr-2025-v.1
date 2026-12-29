@@ -7,13 +7,15 @@
 
 import { Fragment, useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { ArrowLeft, Plus, Wrench, Search, Loader2, Inbox, AlertOctagon, CheckCircle2, RotateCcw, Hand, X, UserRoundCheck } from 'lucide-react';
-import { Button, Field, Spinner } from '../components/ui';
+import { collection } from 'firebase/firestore';
+import { Button, Field, Spinner, StatusDot } from '../components/ui';
 import { fieldClass } from '../components/ui/fieldClasses';
 import useAsyncAction from '../hooks/useAsyncAction';
 import useToast from '../hooks/useToast';
 import { useBorrador } from '../hooks/useSinGuardar';
-import { useTicketsTI, leerAdjunto } from '../hooks/useTickets';
-import { esMio, tituloTicket, ordenarTickets, haceCuanto, estaAbierto, pendientesTI, URGENCIAS, CATEGORIAS_TICKET } from '../utils/tickets';
+import { escuchar } from '../hooks/useConexion';
+import { useTicketsTI, useEquipoDelTicket, leerAdjunto } from '../hooks/useTickets';
+import { esMio, meLoAsignaron, personasQueAtienden, vuelveDeMantenimiento, salioDelPuesto, estadoAlResolver, tituloTicket, ordenarTickets, haceCuanto, estaAbierto, pendientesTI, URGENCIAS, CATEGORIAS_TICKET } from '../utils/tickets';
 import { formatFechaHora } from '../utils/format';
 import { coincide, camposTicket } from '../utils/buscar';
 import { teclasRadio, tabRadio } from '../hooks/usePopover';
@@ -24,11 +26,11 @@ import Reasignar from '../components/tickets/Reasignar';
 const FILTROS = [['abiertos', 'Abiertos'], ['mios', 'Míos'], ['resueltos', 'Resueltos'], ['todos', 'Todos']];
 const ESTADOS_FINALES = ['En Uso', 'Disponible', 'Fuera de Servicio'];
 
-const Fila = ({ t, activa, onClick }) => (
+const Fila = ({ t, uid, activa, onClick }) => (
   <li>
     <button type="button" onClick={onClick} aria-current={activa ? 'true' : undefined}
       className={`w-full flex items-start gap-3 px-4 py-3 text-left transition-colors ${activa ? 'bg-brand-orange/10' : 'hover:bg-brand-bg/70'}`}>
-      <span className="pt-1.5 w-2 flex-shrink-0">{pendientesTI([t]).length > 0 && <PuntoNuevo label="Pide atención" />}</span>
+      <span className="pt-1.5 w-2 flex-shrink-0">{pendientesTI([t], uid).length > 0 && <PuntoNuevo label="Pide atención" />}</span>
       <span className="min-w-0 flex-1">
         <span className="flex items-start gap-1.5">
           {t.urgencia === 'bloquea' && estaAbierto(t) && <AlertOctagon size={13} className="mt-1 text-rose-600 flex-shrink-0" aria-label="No puede trabajar" />}
@@ -36,6 +38,7 @@ const Fila = ({ t, activa, onClick }) => (
         </span>
         <span className="block text-xs text-brand-slate line-clamp-2 break-words">{t.creadoPor?.nombre || t.creadoPor?.email}{t.puestoNombre ? ` · ${t.puestoNombre}` : ''}</span>
         <span className="block text-xs text-brand-gray truncate">{t.descripcion}</span>
+        {meLoAsignaron(t, uid) && <span className="block text-xs font-semibold text-brand-ember">Te lo asignaron</span>}
       </span>
       <span className="flex flex-col items-end gap-1 flex-shrink-0">
         <EstadoTicket estado={t.estado} />
@@ -54,13 +57,16 @@ const Dato = ({ label, className = '', children }) => (
 
 // Acciones según el estado: tomar, resolver, reabrir. Va con key={t.id}: cada ticket tiene lo suyo,
 // y una solución a medio escribir sigue ahí al volver a él.
-const Acciones = ({ t, db, user, acciones, onAviso }) => {
+// `equipo`: cómo está hoy (ver useEquipoDelTicket). `admins`: las cuentas, o null mientras cargan.
+const Acciones = ({ t, user, equipo, admins, acciones, onAviso }) => {
   const [mantenimiento, setMantenimiento] = useState(false);
   const [solucion, setSolucion] = useBorrador(`solucion:${t.id}`, '');
   const [pasando, setPasando] = useState(false);
+  const botonPasar = useRef(null);
+  const cerrarPasar = () => { setPasando(false); requestAnimationFrame(() => botonPasar.current?.focus()); };
   const [resolviendo, setResolviendo] = useState(!!solucion && estaAbierto(t));
   const [registrar, setRegistrar] = useState(true);
-  const [estadoFinal, setEstadoFinal] = useState('En Uso');
+  const [estadoFinal, setEstadoFinal] = useState(null); // null: el que se propone
   const [errorSol, setErrorSol] = useState('');
   const { busy, error, run } = useAsyncAction();
 
@@ -73,19 +79,27 @@ const Acciones = ({ t, db, user, acciones, onAviso }) => {
     );
   }
 
+  const deBaja = equipo?.estado === 'De Baja';
+  const puedeMantenimiento = !!equipo && !deBaja && equipo.estado !== 'En Mantenimiento';
+  const vuelve = vuelveDeMantenimiento(t, equipo);
+  const nombreEquipo = t.equipoNombre || 'El equipo';
+  const candidatos = admins && personasQueAtienden(admins, t);
+  // Sin tomar y sin nadie más, asignar sobra: está «Tomar ticket»
+  const sePuedePasar = !!candidatos?.some(p => t.estado === 'en_proceso' || p.uid !== user.uid);
+
   const resolver = (e) => {
     e.preventDefault();
     if (solucion.trim().length < 3) { setErrorSol('Escribe qué se hizo para solucionarlo.'); return; }
     run(async () => {
-      await acciones.resolver(t, { solucion, registrarEnHoja: registrar, estadoEquipo: estadoFinal });
+      await acciones.resolver(t, { solucion, registrarEnHoja: registrar, estadoEquipo: vuelve ? estadoFinal : null });
       setResolviendo(false); setSolucion('');
       onAviso(registrar && t.puestoId ? `Ticket resuelto y registrado en la hoja de vida de ${t.puestoNombre}` : 'Ticket resuelto');
     }, 'No se pudo resolver. Revisa tu conexión e inténtalo de nuevo.');
   };
 
   if (pasando && !resolviendo) {
-    return <Reasignar db={db} user={user} t={t} onCancelar={() => setPasando(false)}
-      onPasar={async (nombre) => { await acciones.reasignar(t, nombre); setPasando(false); onAviso(`${nombre} atiende ahora este ticket`); }} />;
+    return <Reasignar user={user} t={t} personas={candidatos ?? []} onCancelar={cerrarPasar}
+      onPasar={async (persona) => { await acciones.reasignar(t, persona); cerrarPasar(); onAviso(persona.uid === user.uid ? 'Ahora atiendes este ticket' : `${persona.nombre} atiende ahora este ticket. Le avisamos`); }} />;
   }
 
   return (
@@ -96,7 +110,7 @@ const Acciones = ({ t, db, user, acciones, onAviso }) => {
             onClick={() => run(async () => { await acciones.tomar(t, { mantenimiento }); onAviso('Ticket en proceso'); }, 'No se pudo tomar el ticket.')}>
             {busy ? <Spinner size="sm" tone="dark" /> : <Hand size={14} />} Tomar ticket
           </Button>
-          {t.equipoId && (
+          {puedeMantenimiento && (
             <label className="flex items-center gap-2 min-h-11 raton:min-h-0 text-xs text-brand-slate cursor-pointer">
               <input type="checkbox" checked={mantenimiento} onChange={e => setMantenimiento(e.target.checked)} className="w-4 h-4 rounded border-brand-border" />
               Enviar {t.equipoNombre || 'el equipo'} a mantenimiento
@@ -109,21 +123,21 @@ const Acciones = ({ t, db, user, acciones, onAviso }) => {
         <Button variant={t.estado === 'en_proceso' ? 'primary' : 'secondary'} size="sm" className="flex items-center gap-1.5" onClick={() => setResolviendo(true)}>
           <CheckCircle2 size={14} /> Resolver
         </Button>
-        {t.estado === 'en_proceso' && t.equipoId && (t.equipoEnMantenimiento ? (
-          <span className="text-xs text-brand-slate">{t.equipoNombre || 'El equipo'} está en mantenimiento</span>
-        ) : (
+        {t.estado === 'en_proceso' && puedeMantenimiento && (
           <Button variant="secondary" size="sm" disabled={busy} className="flex items-center gap-1.5"
-            onClick={() => run(async () => { await acciones.aMantenimiento(t); onAviso(`${t.equipoNombre || 'El equipo'} quedó en mantenimiento`); }, 'No se pudo enviar a mantenimiento.')}>
+            onClick={() => run(async () => { await acciones.aMantenimiento(t); onAviso(`${nombreEquipo} quedó en mantenimiento`); }, 'No se pudo enviar a mantenimiento.')}>
             <Wrench size={13} aria-hidden="true" /> Enviar equipo a mantenimiento
           </Button>
-        ))}
-        <Button variant="secondary" size="sm" disabled={busy} className="flex items-center gap-1.5" onClick={() => setPasando(true)}>
-          <UserRoundCheck size={13} aria-hidden="true" /> {t.estado === 'recibido' ? 'Asignar a otra persona' : 'Cambiar quién lo atiende'}
-        </Button>
+        )}
+        {sePuedePasar && (
+          <Button ref={botonPasar} variant="secondary" size="sm" disabled={busy} className="flex items-center gap-1.5" onClick={() => setPasando(true)}>
+            <UserRoundCheck size={13} aria-hidden="true" /> {t.estado === 'recibido' ? 'Asignar a otra persona' : 'Cambiar quién lo atiende'}
+          </Button>
+        )}
       </>) : (
         <form onSubmit={resolver} noValidate className="space-y-3 p-3 rounded-xl border border-emerald-200 bg-emerald-50/50 animate-reveal">
           <Field label="¿Qué se hizo?" required error={errorSol} hint={`${t.creadoPor?.nombre?.split(' ')[0] || 'La persona'} lo recibe como respuesta.`}>
-            <textarea value={solucion} onChange={e => { setSolucion(e.target.value); setErrorSol(''); }} autoFocus
+            <textarea value={solucion} onChange={e => { setSolucion(e.target.value); setErrorSol(''); }} autoFocus aria-invalid={!!errorSol}
               placeholder="Ej: se cambió el mouse por el BM-INV-0538 y quedó funcionando." className={`${fieldClass} h-20 resize-none bg-white`} />
           </Field>
           {t.puestoId && (
@@ -132,9 +146,10 @@ const Acciones = ({ t, db, user, acciones, onAviso }) => {
               <span>Registrar en la hoja de vida de <b>{t.puestoNombre}</b> (el reporte como Novedad y esto como Correctivo)</span>
             </label>
           )}
-          {t.equipoEnMantenimiento && (
-            <Field label={`${t.equipoNombre || 'El equipo'} queda`}>
-              <select value={estadoFinal} onChange={e => setEstadoFinal(e.target.value)} className={`${fieldClass} bg-white`}>
+          {deBaja && <p className="text-xs text-brand-slate">{nombreEquipo} está dado de baja y así sigue: resolver el ticket no lo cambia.</p>}
+          {vuelve && (
+            <Field label={`${nombreEquipo} queda`} hint={salioDelPuesto(t, equipo) ? `Ya no está en ${t.puestoNombre}.` : undefined}>
+              <select value={estadoFinal ?? estadoAlResolver(t, equipo)} onChange={e => setEstadoFinal(e.target.value)} className={`${fieldClass} bg-white`}>
                 {ESTADOS_FINALES.map(s => <option key={s}>{s}</option>)}
               </select>
             </Field>
@@ -152,7 +167,7 @@ const Acciones = ({ t, db, user, acciones, onAviso }) => {
   );
 };
 
-const Detalle = ({ t, db, user, isAdmin, acciones, onCerrar, onAviso, onVerPuesto, cargarAdjunto }) => (
+const Detalle = ({ t, user, equipo, admins, isAdmin, acciones, onCerrar, onAviso, onVerPuesto, cargarAdjunto }) => (
   <article className="bg-white border border-brand-border rounded-2xl shadow-card">
     <header className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-brand-border">
       <div className="min-w-0">
@@ -184,11 +199,14 @@ const Detalle = ({ t, db, user, isAdmin, acciones, onCerrar, onAviso, onVerPuest
         )}
       </Dato>
       <Dato label="Tipo">{CATEGORIAS_TICKET[t.categoria]?.corto}{t.equipoCodigo ? <span className="block text-xs font-mono text-brand-gray">{t.equipoCodigo}</span> : null}</Dato>
+      {t.equipoId && equipo !== undefined && (
+        <Dato label="Equipo hoy">{equipo ? <StatusDot status={equipo.estado} /> : 'Ya no está en el inventario'}</Dato>
+      )}
       <Dato label="Recibido">{(formatFechaHora(t.creadoAt?.toDate?.()) || '').replace(/\s([ap]\.)\s?(m\.)/, '\u00a0$1\u00a0$2')}</Dato>
       <Dato label="Urgencia">{URGENCIAS[t.urgencia]?.label}</Dato>
       <Dato label={t.estado === 'resuelto' ? 'Resuelto por' : 'Lo atiende'}>{t.estado === 'resuelto' ? t.resueltoPor : t.tomadoPor}</Dato>
     </dl>
-    {isAdmin && <div className="px-5 py-3 border-b border-brand-border bg-brand-bg/40"><Acciones key={t.id} t={t} db={db} user={user} acciones={acciones} onAviso={onAviso} /></div>}
+    {isAdmin && <div className="px-5 py-3 border-b border-brand-border bg-brand-bg/40"><Acciones key={t.id} t={t} user={user} equipo={equipo} admins={admins} acciones={acciones} onAviso={onAviso} /></div>}
     <div className="px-5 py-4 space-y-4">
       <Conversacion ticket={t} yo="ti" cargarAdjunto={cargarAdjunto} />
       {isAdmin && t.estado === 'recibido' && <p className="text-xs text-brand-slate">Al responder, el ticket queda en proceso a tu nombre.</p>}
@@ -226,8 +244,15 @@ const SolicitudesScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAt
     showToast(`Ticket ${codigo} creado a nombre de ${persona.nombre || persona.email}`, { action: { label: 'Ver', onClick: () => onNavigate('solicitudes', { ticketId: id }) } });
   };
 
+  // Las cuentas, para saber a quién se le puede pasar un ticket
+  const [admins, setAdmins] = useState(null);
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    return escuchar(collection(db, 'users'), snap => setAdmins(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.role === 'Administrador')));
+  }, [db, isAdmin]);
+
   const abiertos = tickets.filter(estaAbierto).length;
-  const nuevas = pendientesTI(tickets).length;
+  const nuevas = pendientesTI(tickets, user.uid).length;
   const mios = tickets.filter(t => estaAbierto(t) && esMio(t, user)).length;
   const lista = useMemo(() => {
     return ordenarTickets(tickets.filter(t =>
@@ -236,6 +261,7 @@ const SolicitudesScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAt
   }, [tickets, filtro, term, user]);
 
   const sel = tickets.find(t => t.id === selId);
+  const equipo = useEquipoDelTicket(db, sel?.equipoId);
   const noExiste = !!deRuta && !loading && !tickets.some(t => t.id === deRuta);
   useEffect(() => {
     if (!noExiste) return;
@@ -248,8 +274,10 @@ const SolicitudesScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAt
   useEffect(() => { if (!selId && !deRuta && lista.length && enGrande()) setSelId(lista[0].id); }, [lista, selId, deRuta]);
   const marcar = useRef(acciones.marcarVisto);
   marcar.current = acciones.marcarVisto;
-  const idPorMarcar = sel && deRuta === sel.id && isAdmin && sel.vistoPorTI === false ? sel.id : null;
-  useEffect(() => { if (idPorMarcar) marcar.current({ id: idPorMarcar, vistoPorTI: false }); }, [idPorMarcar]);
+  const porMarcar = sel && deRuta === sel.id && isAdmin && (sel.vistoPorTI === false || meLoAsignaron(sel, user.uid)) ? sel : null;
+  const ultimoSel = useRef(null);
+  ultimoSel.current = porMarcar;
+  useEffect(() => { if (ultimoSel.current) marcar.current(ultimoSel.current).catch(e => console.error('No se marcó como visto:', e)); }, [porMarcar?.id, porMarcar?.vistoPorTI, porMarcar?.asignadoSinVer]);
 
   return (
     <div className="min-h-screen bg-brand-bg font-sans">
@@ -305,14 +333,14 @@ const SolicitudesScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAt
               </div>
             ) : (
               <ul className="divide-y divide-brand-border max-h-[calc(100vh-220px)] overflow-y-auto">
-                {lista.map(t => <Fila key={t.id} t={t} activa={t.id === selId} onClick={() => abrirTicket(t.id)} />)}
+                {lista.map(t => <Fila key={t.id} t={t} uid={user.uid} activa={t.id === selId} onClick={() => abrirTicket(t.id)} />)}
               </ul>
             )}
           </section>
 
           <div className={sel ? '' : 'hidden lg:block'}>
             {sel ? (
-              <Detalle t={sel} db={db} user={user} isAdmin={isAdmin} acciones={acciones} cargarAdjunto={cargarAdjunto} onCerrar={() => onAtras({ ver: filtro === 'abiertos' ? '' : filtro, q: term.trim() })} onAviso={(m) => showToast(m)}
+              <Detalle t={sel} user={user} equipo={equipo} admins={admins} isAdmin={isAdmin} acciones={acciones} cargarAdjunto={cargarAdjunto} onCerrar={() => onAtras({ ver: filtro === 'abiertos' ? '' : filtro, q: term.trim() })} onAviso={(m) => showToast(m)}
                 onVerPuesto={onNavigate ? (puestoId) => onNavigate('puestos', { puestoId }) : undefined} />
             ) : (
               <div className="bg-white/60 border border-dashed border-brand-border rounded-2xl py-16 text-center text-sm text-brand-gray">Elige un ticket para verlo.</div>

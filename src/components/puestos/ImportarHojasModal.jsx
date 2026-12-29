@@ -62,7 +62,7 @@ const ImportarHojasModal = ({ isOpen, onClose, items, onImportar }) => {
   const r = resultado?.resumen;
 
   return (
-    <Modal isOpen={isOpen} onClose={cerrar} title="Importar hojas de vida" size="md">
+    <Modal isOpen={isOpen} onClose={cerrar} ocupado={busy && !error} title="Importar hojas de vida" size="md">
       <form noValidate onSubmit={importar}>
         <label className="flex items-center gap-3 border border-dashed border-brand-border hover:border-brand-orange/60 rounded-xl px-4 py-3 cursor-pointer transition">
           <FileJson size={18} className="text-brand-slate flex-shrink-0" />

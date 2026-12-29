@@ -99,7 +99,7 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
               </p>
             </div>
             {puesto && <Button variant="secondary" size="sm" onClick={() => onAbrirPuesto(puesto)}>Abrir puesto</Button>}
-            {isAdmin && item.estado !== 'De Baja' && !puesto?.archivado && (
+            {isAdmin && item.estado !== 'De Baja' && (
               <Button variant="secondary" size="sm" data-accion="trasladar" onClick={() => onTrasladar(item)} className="flex items-center gap-1.5">
                 <MoveRight size={13} aria-hidden="true" /> {puesto ? 'Trasladar' : 'Asignar a un puesto'}
               </Button>

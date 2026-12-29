@@ -34,6 +34,20 @@ describe('buscarTodo', () => {
   });
 });
 
+describe('orden de los grupos', () => {
+  const puestos = [{ id: 'p10', nombre: 'Optimización #10' }, { id: 'p1', nombre: 'Optimización #1' }];
+  const tickets = [{ id: 't1', codigo: 'T-0311-4F2', categoria: 'internet', estado: 'recibido', puestoNombre: 'Optimización #1' }];
+  it('el puesto que se nombró va antes que sus tickets', () => {
+    const [g] = buscarTodo('optimizacion 1', { puestos, tickets });
+    expect([g.tipo, g.resultados[0].id]).toEqual(['puesto', 'p1']);
+  });
+  it('un código exacto de ticket o de equipo va primero', () => {
+    const items = [{ id: 'e1', nombre: 'Mouse', numeroInventario: 'BM-7' }];
+    expect(buscarTodo('t-0311-4f2', { puestos, tickets, items })[0].tipo).toBe('ticket');
+    expect(buscarTodo('bm-7', { puestos: [{ id: 'x', nombre: 'Sala', personas: [{ nombre: 'bm-7' }] }], items })[0].tipo).toBe('equipo');
+  });
+});
+
 describe('orden de los puestos', () => {
   it('primero el que se llama así, luego los que coinciden por su equipo de trabajo', () => {
     const puestos = [{ id: 'a', nombre: 'Analista #1', grupo: 'Diseño' }, { id: 'b', nombre: 'Diseño #2', grupo: 'Diseño' }];

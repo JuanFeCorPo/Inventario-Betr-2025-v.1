@@ -173,7 +173,7 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
   const actual = PESTANAS.some(p => p.key === screen) ? screen : null;
   const conteo = (p) => (p.conteo ? resumen.conteos[p.conteo] ?? 0 : 0);
   const irAlAviso = (alerta) => {
-    if (alerta.navigateTo) onNavigate(alerta.navigateTo, alerta.navigateTo === 'maintenance' ? { ver: 'urgencia' } : {});
+    if (alerta.navigateTo) onNavigate(alerta.navigateTo, alerta.navigateTo === 'maintenance' ? { ver: 'urgencia' } : alerta.params ?? {});
     else onNavigate('dashboard', { filtro: { categoria: alerta.filterCategory ?? 'Todos', estado: alerta.filterStatus ?? 'Todos' } });
   };
 
@@ -267,7 +267,7 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
                   <p.icon size={18} aria-hidden="true" />
                   <Insignia n={n} accion={p.accion} className="absolute -top-1 -right-1.5" />
                 </span>
-                {p.corto ? <><span className="min-[360px]:hidden">{p.corto}</span><span className="hidden min-[360px]:inline">{p.label}</span></> : p.label}
+                {p.corto ? <><span className="min-[430px]:hidden">{p.corto}</span><span className="hidden min-[430px]:inline">{p.label}</span></> : p.label}
               </button>
             );
           })}

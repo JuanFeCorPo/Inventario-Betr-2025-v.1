@@ -12,7 +12,7 @@ import { useTicketsPendientes } from './useTickets';
 import { computeAlerts } from '../utils/alerts';
 import { isAlertDismissed } from '../utils/dismissedAlerts';
 import { countOverdueMaintenance } from '../utils/maintenance';
-import { pendientesTI } from '../utils/tickets';
+import { pendientesTI, meLoAsignaron, tituloTicket } from '../utils/tickets';
 import { equiposDelPuesto, resumenPuesto } from '../utils/puestos';
 
 const useResumenTI = (db, user) => {
@@ -22,7 +22,9 @@ const useResumenTI = (db, user) => {
   const { dismissedMap, dismissAlert, mostrarAlerta } = useDismissedAlerts(db, user);
 
   return useMemo(() => {
+    const uid = user?.uid;
     const solicitudes = pendientesTI(tickets);
+    const mios = tickets.filter(t => meLoAsignaron(t, uid));
     const bloquean = solicitudes.filter(t => t.urgencia === 'bloquea').length;
     const puestosPendientes = puestos.filter(p => resumenPuesto(p, equiposDelPuesto(items, p.id)).pendiente).length;
     const avisoTickets = solicitudes.length ? [{
@@ -32,14 +34,21 @@ const useResumenTI = (db, user) => {
         ? `${bloquean} ${bloquean === 1 ? 'persona no puede' : 'personas no pueden'} trabajar · ${solicitudes.length} ticket${solicitudes.length === 1 ? '' : 's'} sin atender`
         : `${solicitudes.length} ticket${solicitudes.length === 1 ? '' : 's'} sin atender`,
     }] : [];
-    const alerts = [...avisoTickets, ...computeAlerts(items).filter(a => !isAlertDismissed(dismissedMap, a))];
+    const avisoMios = mios.length ? [{
+      id: 'tickets-asignados', tipo: 'solicitudes', noDescartable: true, navigateTo: 'solicitudes',
+      params: mios.length === 1 ? { ticketId: mios[0].id } : { ver: 'mios' },
+      severity: mios.some(t => t.urgencia === 'bloquea') ? 'high' : 'medium',
+      message: mios.length === 1 ? `Te asignaron un ticket: ${tituloTicket(mios[0])}` : `Te asignaron ${mios.length} tickets`,
+    }] : [];
+    const porRevisar = pendientesTI(tickets, uid);
+    const alerts = [...avisoMios, ...avisoTickets, ...computeAlerts(items).filter(a => !isAlertDismissed(dismissedMap, a))];
     return {
       // Lo que recorre el buscador global (los tickets, solo los abiertos)
       datos: { items, puestos: [...puestos, ...archivados], tickets }, cargandoItems,
-      alerts, dismissAlert, mostrarAlerta, ticketsPendientes: solicitudes, cargandoTickets,
-      conteos: { solicitudes: solicitudes.length, puestos: puestosPendientes, mantenimientos: countOverdueMaintenance(items) },
+      alerts, dismissAlert, mostrarAlerta, ticketsPendientes: porRevisar, cargandoTickets,
+      conteos: { solicitudes: porRevisar.length, puestos: puestosPendientes, mantenimientos: countOverdueMaintenance(items) },
     };
-  }, [items, cargandoItems, puestos, archivados, tickets, cargandoTickets, dismissedMap, dismissAlert, mostrarAlerta]);
+  }, [items, cargandoItems, puestos, archivados, tickets, cargandoTickets, dismissedMap, dismissAlert, mostrarAlerta, user?.uid]);
 };
 
 export default useResumenTI;

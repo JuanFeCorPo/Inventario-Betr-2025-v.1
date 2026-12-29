@@ -80,6 +80,23 @@ const ConfirmarRolModal = ({ cambio, onClose, onConfirm }) => {
   );
 };
 
+// Quitar el acceso saca a la persona de la app en ese momento: se confirma. `usuario`: a quién, o null.
+const ConfirmarSalidaModal = ({ usuario, onClose, onConfirm }) => {
+  const ultimo = useRef(usuario);
+  if (usuario) ultimo.current = usuario;
+  const u = ultimo.current;
+  return (
+    <Modal isOpen={!!usuario} onClose={onClose} title="Quitar el acceso" size="sm">
+      <p className="text-sm text-brand-ink break-words">¿Quitarle el acceso a <b className="font-semibold">{u?.nombre || u?.email}</b>?</p>
+      <p className="text-sm text-brand-slate mt-2">Si tiene la app abierta, sale de inmediato. Sus tickets y su historial se conservan.</p>
+      <FormActions>
+        <Button variant="secondary" type="button" onClick={onClose}>Cancelar</Button>
+        <Button variant="danger" type="button" onClick={onConfirm}>Quitar acceso</Button>
+      </FormActions>
+    </Modal>
+  );
+};
+
 // Modal para registrar un usuario ya existente en Firebase Auth
 const AddUserModal = ({ isOpen, onClose, onAdd }) => {
   const [uid,    setUid]    = useState('');
@@ -105,7 +122,7 @@ const AddUserModal = ({ isOpen, onClose, onAdd }) => {
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} sucio={!!(uid.trim() || email.trim())} title="Registrar cuenta con contraseña" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!(uid.trim() || email.trim())} title="Registrar cuenta con contraseña" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <p className="text-sm text-brand-slate">
           Solo para quien no usa Google de Betrmedia. Si la persona tiene correo @betrmedia.com, no la registres aquí: pídele que entre con Google y luego cambia su rol en la lista.
@@ -146,6 +163,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [historyUser, setHistoryUser] = useState(null);
   const [porConfirmar, setPorConfirmar] = useState(null); // { user, rol } del cambio sin confirmar
+  const [porSalir, setPorSalir] = useState(null); // a quién se le va a quitar el acceso
   const [term, setTerm] = useState('');
   const [filtro, setFiltro] = useState('todos');
   const { show: showToast } = useToast();
@@ -229,6 +247,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
       <div className="fixed inset-0 bg-glow pointer-events-none" />
 
       <AddUserModal isOpen={showAddModal} onClose={() => setShowAddModal(false)} onAdd={addUser} />
+      <ConfirmarSalidaModal usuario={porSalir} onClose={() => setPorSalir(null)} onConfirm={() => { const u = porSalir; setPorSalir(null); toggleActive(u); }} />
       <ConfirmarRolModal cambio={porConfirmar} onClose={() => setPorConfirmar(null)} onConfirm={() => { const { user, rol } = porConfirmar; setPorConfirmar(null); aplicarRol(user, rol); }} />
 
       <div className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -345,7 +364,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
                     </button>
                     <div className="order-2 sm:order-none sm:w-28">
                       {!isSelf && (
-                        <button type="button" onClick={() => toggleActive(user)} disabled={isSaving || isLastAdmin}
+                        <button type="button" onClick={() => (isActive ? setPorSalir(user) : toggleActive(user))} disabled={isSaving || isLastAdmin}
                           title={isLastAdmin ? 'Es el único administrador activo' : undefined}
                           aria-label={isActive ? `Desactivar acceso de ${user.email}` : `Activar acceso de ${user.email}`}
                           className={`w-full h-11 raton:h-9 px-3 flex items-center justify-center gap-1.5 text-xs font-semibold rounded-lg vidrio transition disabled:opacity-50 ${isActive ? 'text-rose-700' : 'text-emerald-800'}`}>
