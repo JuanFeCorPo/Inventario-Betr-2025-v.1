@@ -27,7 +27,7 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
 // `sucio`: hay algo escrito sin guardar. X, Escape, Cancelar y el Atrás del navegador preguntan antes.
 // `ocupado`: se está guardando; no se cierra hasta terminar (con la red caída se puede: ver useAsyncAction).
 // `ruta`: el diálogo tiene dirección propia (ver hooks/useNavegacion): Atrás lo cierra navegando.
-const CerrarModal = createContext(() => {});
+const CerrarModal = createContext({ cerrar: () => {}, enCola: false });
 
 // Al enviar con algo mal, lleva al primer campo que falta y deja su mensaje a la vista (no detrás de los botones).
 const irAlError = (panel) => {
@@ -40,9 +40,10 @@ const irAlError = (panel) => {
   caja.querySelector('[role="alert"]')?.scrollIntoView({ block: 'nearest' });
 };
 
-export const Modal = ({ isOpen, onClose, title, children, size = 'md', sucio = false, ocupado = false, ruta = false }) => {
+export const Modal = ({ isOpen, onClose, title, children, size = 'md', sucio = false, ocupado = false, enCola = false, ruta = false }) => {
   const [preguntando, setPreguntando] = useState(false);
-  const cerrar = () => { if (ocupado) return; if (sucio) setPreguntando(true); else onClose(); };
+  // `enCola`: ya se envió y espera a que vuelva la conexión. Cerrar no pierde nada, así que no se pregunta.
+  const cerrar = () => { if (ocupado) return; if (sucio && !enCola) setPreguntando(true); else onClose(); };
   useSinGuardar(isOpen && sucio);
   useEffect(() => { if (!isOpen) setPreguntando(false); }, [isOpen]);
   const mounted = usePresence(isOpen, 150);
@@ -87,7 +88,7 @@ export const Modal = ({ isOpen, onClose, title, children, size = 'md', sucio = f
   const sizes = { sm: 'max-w-md', md: 'max-w-2xl', lg: 'max-w-4xl' };
   // En el <body>: dentro de una pantalla quedaría bajo el encabezado y la barra de pestañas.
   // Título y cerrar siguen a la vista al bajar por el formulario.
-  return (<CerrarModal.Provider value={cerrar}>{createPortal(
+  return (<CerrarModal.Provider value={{ cerrar, enCola }}>{createPortal(
     <div data-state={isOpen ? 'open' : 'closed'} data-ruta={ruta && !sucio ? '' : undefined}
       className="modal-overlay fixed inset-0 bg-brand-ink/50 backdrop-blur-sm flex justify-center items-center z-50 p-4 sm:p-8 bajo:!p-2">
       <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onKeyDown={trapTab} onSubmit={() => requestAnimationFrame(() => irAlError(panelRef.current))}
@@ -120,9 +121,10 @@ export const DiscardChangesModal = ({ isOpen, onClose, onConfirm }) => (
 );
 
 // Cancelar de un formulario: pasa por la misma pregunta que la X y Escape
-export const BotonCancelar = ({ children = 'Cancelar', ...props }) => (
-  <Button variant="secondary" type="button" onClick={useContext(CerrarModal)} {...props}>{children}</Button>
-);
+export const BotonCancelar = ({ children = 'Cancelar', disabled, ...props }) => {
+  const { cerrar, enCola } = useContext(CerrarModal);
+  return <Button variant="secondary" type="button" onClick={cerrar} disabled={disabled && !enCola} {...props}>{enCola ? 'Cerrar' : children}</Button>;
+};
 
 // ── Campo de formulario: etiqueta visible, ayuda y error ─────────────
 // La etiqueta envuelve al control, así queda asociada sin necesidad de ids.
@@ -331,7 +333,7 @@ export const Avisos = () => {
   const t = toast ?? ultimo.current;
   if (!visible || !t) return null;
   return createPortal(
-    <div data-avisos className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] bajo:bottom-16 lg:bottom-4 inset-x-0 z-[60] flex justify-center px-4 pointer-events-none">
+    <div data-avisos className="print:hidden fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] bajo:bottom-16 lg:bottom-4 inset-x-0 z-[60] flex justify-center px-4 pointer-events-none">
       <div key={t.id} role="status" aria-live="polite" onMouseEnter={() => setPausa(true)} onMouseLeave={() => setPausa(false)}
         onFocus={() => setPausa(true)} onBlur={() => setPausa(false)}
         className={`pointer-events-auto flex items-center gap-1 bg-brand-ink text-white text-sm pl-4 pr-1.5 py-1.5 rounded-xl shadow-xl max-w-full ${toast ? 'animate-reveal' : 'animate-toast-out'}`}>

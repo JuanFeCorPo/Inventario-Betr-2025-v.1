@@ -58,8 +58,14 @@ export const ordenarTickets = (tickets) => [...tickets].sort((a, b) => {
 // Me lo pasaron y todavía no lo he abierto.
 export const meLoAsignaron = (t, uid) => !!uid && estaAbierto(t) && t.asignadoSinVer === uid;
 
-// Para T.I.: solicitudes que piden atención (nuevas, con un mensaje sin leer o que me acaban de pasar).
-export const pendientesTI = (tickets, uid) => tickets.filter(t => t.estado === 'recibido' || (estaAbierto(t) && t.vistoPorTI === false) || meLoAsignaron(t, uid));
+// Está en proceso a nombre de alguien que ya no atiende tickets (sin acceso o con otro rol).
+// `usuarios`: las cuentas, o null si no se han leído (el Lector no las ve): entonces no se sabe.
+export const sinQuienAtienda = (t, usuarios) => t.estado === 'en_proceso' && !!usuarios?.length && !!t.tomadoPor
+  && !usuarios.some(u => atiende(u) && esMio(t, { uid: u.id, nombre: u.nombre, email: u.email }));
+const atiende = (u) => u.role === 'Administrador' && (u.active ?? true);
+
+// Para T.I.: solicitudes que piden atención (nuevas, con un mensaje sin leer, que me acaban de pasar o que se quedaron sin quien las atienda).
+export const pendientesTI = (tickets, uid, usuarios = null) => tickets.filter(t => t.estado === 'recibido' || (estaAbierto(t) && t.vistoPorTI === false) || meLoAsignaron(t, uid) || sinQuienAtienda(t, usuarios));
 
 // "hace 5 min", "hace 3 h", "hace 2 días", o la fecha
 export const haceCuanto = (v, ahora = Date.now()) => {
@@ -156,8 +162,9 @@ const primerNombreDe = (t) => {
   const n = String(t?.creadoPor?.nombre ?? '').trim().split(/\s+/)[0];
   return n || String(t?.creadoPor?.email ?? '').split('@')[0] || 'Alguien';
 };
-export const avisoParaTI = (t, uid) => {
+export const avisoParaTI = (t, uid, usuarios = null) => {
   const quien = primerNombreDe(t);
+  if (sinQuienAtienda(t, usuarios) && t.vistoPorTI !== false) return { titulo: 'Un ticket quedó sin quien lo atienda', cuerpo: `${quien} · ${tituloTicket(t)}`, urgente: t.urgencia === 'bloquea' };
   if (meLoAsignaron(t, uid) && t.vistoPorTI !== false) return { titulo: 'Te asignaron un ticket', cuerpo: `${quien} · ${tituloTicket(t)}`, urgente: t.urgencia === 'bloquea' };
   const ultimo = (t.mensajes ?? []).at(-1);
   if (ultimo && ultimo.autor === 'colaborador') {
@@ -206,7 +213,7 @@ export const ticketRepetido = (tickets, equipoId) => (equipoId
 // A quién se le puede pasar un ticket: administradores activos, menos quien ya lo lleva.
 // [{ uid, nombre, etiqueta }]: si dos se llaman igual, la etiqueta lleva el correo.
 export const personasQueAtienden = (usuarios, t) => {
-  const admins = usuarios.filter(u => u.role === 'Administrador' && (u.active ?? true) && (u.nombre || u.email)).map(u => ({ ...u, visible: u.nombre || u.email }));
+  const admins = usuarios.filter(u => atiende(u) && (u.nombre || u.email)).map(u => ({ ...u, visible: u.nombre || u.email }));
   return admins.filter(u => !esMio(t, { uid: u.id, nombre: u.nombre, email: u.email }))
     .map(u => ({ uid: u.id, nombre: u.visible, etiqueta: admins.filter(x => x.visible === u.visible).length > 1 ? `${u.visible} (${u.email})` : u.visible }))
     .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es'));

@@ -7,7 +7,7 @@ import { useState, useRef, useCallback } from 'react';
 const MENSAJE_POR_DEFECTO = 'No se pudo completar la acción. Revisa tu conexión e inténtalo de nuevo.';
 
 // Sin red, Firestore no falla: espera. Sin este aviso el formulario se queda en "Guardando…" sin explicar nada.
-const MENSAJE_LENTO = 'Está tardando más de lo normal: la conexión puede estar caída. Se guardará cuando vuelva; no cierres la página.';
+const MENSAJE_LENTO = 'Está tardando más de lo normal: la conexión puede estar caída. Se guardará cuando vuelva. Puedes cerrar esta ventana, pero no la página.';
 const LENTO_MS = 8000;
 
 const useAsyncAction = () => {

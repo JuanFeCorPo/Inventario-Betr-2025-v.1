@@ -15,7 +15,7 @@ import { formatFecha } from '../../utils/format';
 import { getMaintenanceInfo, proximoTrasRegistrar } from '../../utils/maintenance';
 import { MESES } from '../../utils/cronograma';
 import {
-  CASILLAS, TIPOS_EVENTO, casillaEnFrase, equipoPrincipal, etiquetaEquipo, equiposPorCasilla, grupoDe, SIN_GRUPO, serialLimpio,
+  CASILLAS, TIPOS_EVENTO, casillaEnFrase, componentesSinCodigo, equipoPrincipal, etiquetaEquipo, equiposPorCasilla, grupoDe, incluidoEn, noAplicaCasilla, resumenPuesto, SIN_GRUPO, serialLimpio,
 } from '../../utils/puestos';
 import { retiradosDelPuesto, datosHojaPuesto } from '../../utils/hojaDeVida';
 import { usePuestoHistorial } from '../../hooks/usePuestos';
@@ -77,8 +77,12 @@ const AccionesEquipo = ({ equipo, onVerEquipo, onTrasladar, onReemplazar, onReti
   );
 };
 
+const BOTON_CASILLA = 'px-3 h-11 raton:h-8 rounded-lg vidrio text-xs font-medium text-brand-slate hover:text-brand-ink transition';
+
 // Una casilla del puesto (columna de COMPONENTES en la hoja).
-const Casilla = ({ casilla, equipos, sinCodigo, retirados, isAdmin, onAgregar, onVerEquipo, onTrasladar, onReemplazar, onRetirar }) => {
+// `noAplica`: 'manual' | 'todoEnUno' | null. `onNoAplica` llega solo si el puesto la está pidiendo.
+// `incluido`: el combo que ya trae lo de esta casilla. `plegable`: en celular solo se ve al pedir todas.
+const Casilla = ({ casilla, equipos, incluido, plegable, noAplica, onNoAplica, onVolverAPedir, sinCodigo, retirados, isAdmin, onAgregar, onVerEquipo, onTrasladar, onReemplazar, onRetirar }) => {
   const Icon = iconoCasilla(casilla.key, equipos);
   const vacia = equipos.length === 0 && sinCodigo.length === 0;
   // La casilla principal dice lo que tiene: CPU, Portátil o los dos
@@ -86,8 +90,16 @@ const Casilla = ({ casilla, equipos, sinCodigo, retirados, isAdmin, onAgregar, o
     : equipos.length === 0 ? 'CPU / Portátil'
       : [...new Set(equipos.map(e => (e.categoria === 'Laptops' ? 'Portátil' : 'CPU')))].join(' / ');
   const etiqueta = casillaEnFrase(casilla.key);
+  // Al marcar o desmarcar "No aplica" el botón oprimido desaparece: el foco sigue en la misma casilla
+  const caja = useRef(null);
+  const oprimido = useRef(false);
+  const marcar = (fn) => () => { oprimido.current = true; fn(); };
+  useEffect(() => {
+    if (oprimido.current && document.activeElement === document.body) caja.current?.querySelector('button')?.focus({ preventScroll: true });
+    oprimido.current = false;
+  }, [noAplica]);
   return (
-    <div className={`rounded-xl border p-3 flex flex-col min-w-0 ${vacia ? 'border-dashed border-brand-border bg-brand-bg/40' : 'border-brand-border bg-white'}`}>
+    <div ref={caja} className={`${plegable ? 'max-sm:hidden ' : ''}rounded-xl border p-3 flex flex-col min-w-0 ${vacia ? 'border-dashed border-brand-border bg-brand-bg/40' : 'border-brand-border bg-white'}`}>
       <div className="flex items-center gap-2 mb-2.5 raton:mb-2">
         <Icon size={15} className={vacia ? 'text-brand-gray' : 'text-brand-ink'} aria-hidden="true" />
         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-brand-slate flex-1 min-w-0 truncate">{titulo}</h3>
@@ -99,12 +111,33 @@ const Casilla = ({ casilla, equipos, sinCodigo, retirados, isAdmin, onAgregar, o
         )}
       </div>
 
-      {vacia ? (
+      {vacia && incluido ? (
+        <div className="mt-1 flex-1 flex flex-col justify-between gap-2">
+          <p className="text-sm text-brand-slate">Incluido en <span className="font-mono">{incluido.numeroInventario || incluido.nombre}</span></p>
+          {isAdmin && <div><button type="button" onClick={onAgregar} aria-label={`Agregar ${etiqueta}`} className={BOTON_CASILLA}>Agregar</button></div>}
+        </div>
+      ) : vacia && noAplica ? (
+        <div className="mt-1 flex-1 flex flex-col justify-between gap-2">
+          <p className="text-sm text-brand-slate">No aplica{noAplica === 'todoEnUno' && <span className="block text-xs text-brand-gray">El computador es todo en uno</span>}</p>
+          {isAdmin && (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={onAgregar} aria-label={`Agregar ${etiqueta}`} className={BOTON_CASILLA}>Agregar</button>
+              {noAplica === 'manual' && <button type="button" onClick={marcar(onVolverAPedir)} aria-label={`${casilla.label}: sí aplica`} className={BOTON_CASILLA}>Sí aplica</button>}
+            </div>
+          )}
+        </div>
+      ) : vacia ? (
         isAdmin ? (
-          <button type="button" onClick={onAgregar}
-            className="mt-1 flex-1 min-h-[52px] flex items-center justify-center gap-1.5 rounded-lg text-sm font-medium text-brand-ember hover:bg-brand-orange/10 transition">
-            <Plus size={14} /> Agregar {etiqueta}
-          </button>
+          <div className="mt-1 flex-1 flex flex-col">
+            <button type="button" onClick={onAgregar}
+              className="flex-1 min-h-[52px] flex items-center justify-center gap-1.5 rounded-lg text-sm font-medium text-brand-ember hover:bg-brand-orange/10 transition">
+              <Plus size={14} /> Agregar {etiqueta}
+            </button>
+            {onNoAplica && (
+              <button type="button" onClick={marcar(onNoAplica)} aria-label={`${casilla.label}: no aplica en este puesto`}
+                title={`Este computador no necesita ${etiqueta}: deja de salir como pendiente`} className={`${BOTON_CASILLA} mt-1.5 w-full`}>No aplica</button>
+            )}
+          </div>
         ) : <p className="text-sm text-brand-gray py-2">Vacío</p>
       ) : (
         <ul className="space-y-2">
@@ -188,10 +221,6 @@ const MenuHoja = ({ crearDatos, onEditar, isAdmin, onPasar, onArchivar }) => {
     </div>
   );
 };
-
-// Las líneas "Audífonos: …" / "Accesorios: …" de Observaciones son componentes sin Nº de inventario.
-const LINEA_COMPONENTE = /^(Aud[ií]fonos|Accesorios|Celular|Mouse|Teclado|Monitor|Ups)\s*:\s*(.+)$/i;
-const CASILLA_DE_LINEA = { audifonos: 'audifonos', 'audífonos': 'audifonos', accesorios: 'accesorios', celular: 'celular', mouse: 'mouse', teclado: 'teclado', monitor: 'monitor', ups: 'ups' };
 
 // Notas automáticas que no aportan en pantalla (siguen guardadas)
 const ES_NOTA_DEL_SISTEMA = /^Puesto importado de la hoja de vida en Excel.$/;
@@ -295,16 +324,7 @@ const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onB
 
   const porCasilla = useMemo(() => equiposPorCasilla(equipos), [equipos]);
   const retirados = useMemo(() => retiradosDelPuesto(historial, items, equipos), [historial, items, equipos]);
-  const { sinCodigo, notas } = useMemo(() => {
-    const sc = Object.fromEntries(CASILLAS.map(c => [c.key, []]));
-    const resto = [];
-    for (const linea of String(puesto.observaciones ?? '').split('\n')) {
-      const m = linea.trim().match(LINEA_COMPONENTE);
-      if (m) sc[CASILLA_DE_LINEA[m[1].toLowerCase()] ?? 'accesorios'].push(m[2].trim());
-      else if (linea.trim()) resto.push(linea.trim());
-    }
-    return { sinCodigo: sc, notas: resto.join('\n') };
-  }, [puesto.observaciones]);
+  const { porCasilla: sinCodigo, notas } = useMemo(() => componentesSinCodigo(puesto.observaciones), [puesto.observaciones]);
 
   // Historial agrupado por año (más reciente arriba)
   const porAnio = useMemo(() => {
@@ -352,6 +372,17 @@ const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onB
       conDeshacer(`${equipo.nombre} agregado al puesto`, deshacer);
     }
     setPicker(p => ({ ...p, open: false }));
+  };
+  const { faltan } = resumenPuesto(puesto, equipos);
+  // En celular, las casillas vacías que nadie pide quedan plegadas (salvo en un puesto sin equipos, que se está armando)
+  const [verVacias, setVerVacias] = useState(false);
+  const plegables = CASILLAS.map(c => c.key).filter(k => equipos.length > 0 && k !== 'principal' && !porCasilla[k].length && !sinCodigo[k].length
+    && !faltan.includes(k) && !incluidoEn(k, equipos) && noAplicaCasilla(k, equipos, puesto) !== 'manual' && !retirados.some(r => r.casilla === k));
+  const handleNoAplica = async (casilla, aplica) => {
+    try {
+      const deshacer = await actions.marcarNoAplica(puesto, casilla.key, aplica ? null : principal.id);
+      conDeshacer(aplica ? `${casilla.label} vuelve a contar para este puesto` : `${casilla.label}: no aplica en este puesto`, deshacer);
+    } catch { showToast('No se pudo guardar. Revisa tu conexión.'); }
   };
   const handleTrasladar = async (destino, motivo) => {
     const eq = traslado;
@@ -468,12 +499,21 @@ const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onB
               {CASILLAS.map(c => (
                 <Casilla key={c.key} casilla={c} equipos={porCasilla[c.key]} sinCodigo={sinCodigo[c.key]}
                   retirados={retirados.filter(r => r.casilla === c.key)} isAdmin={puedeEditar}
+                  noAplica={noAplicaCasilla(c.key, equipos, puesto)} incluido={incluidoEn(c.key, equipos)} plegable={!verVacias && plegables.includes(c.key)}
+                  onNoAplica={principal && c.key !== 'principal' && faltan.includes(c.key) ? () => handleNoAplica(c, false) : null}
+                  onVolverAPedir={() => handleNoAplica(c, true)}
                   onVerEquipo={onVerEquipo}
                   onAgregar={() => setPicker({ open: true, casilla: c.key, viejo: null })}
                   onTrasladar={setTraslado}
                   onReemplazar={(e) => setPicker({ open: true, casilla: c.key, viejo: e })}
                   onRetirar={setRetirar} />
               ))}
+              {plegables.length > 0 && (
+                <button type="button" onClick={() => setVerVacias(v => !v)} aria-expanded={verVacias}
+                  className="sm:hidden min-h-11 px-3 flex items-center justify-center gap-1.5 rounded-xl vidrio text-sm font-medium text-brand-slate">
+                  {verVacias ? 'Ocultar las casillas vacías' : plegables.length === 1 ? 'Ver la casilla vacía' : `Ver las ${plegables.length} casillas vacías`}
+                </button>
+              )}
             </div>
           </Card>
 

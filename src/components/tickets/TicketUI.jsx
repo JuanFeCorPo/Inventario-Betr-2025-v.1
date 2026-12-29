@@ -1,4 +1,5 @@
 // Piezas compartidas de las solicitudes: estado, conversación y campo para escribir.
+import { useRef } from 'react';
 import { Send, CheckCircle2 } from 'lucide-react';
 import { Spinner } from '../ui';
 import { fieldClass } from '../ui/fieldClasses';
@@ -37,7 +38,8 @@ export const Conversacion = ({ ticket, yo, cargarAdjunto }) => {
     );
   };
   const inicial = { autor: 'colaborador', nombre: ticket.creadoPor?.nombre || ticket.creadoPor?.email, texto: ticket.descripcion, fecha: ticket.creadoAt, adjuntos: ticket.adjuntos };
-  return <ol className="space-y-2.5">{[inicial, ...(ticket.mensajes ?? [])].map(burbuja)}</ol>;
+  // role="log": un mensaje que llega se anuncia. Con key: cambiar de ticket no anuncia la conversación entera
+  return <div key={ticket.id} role="log" aria-label="Conversación"><ol className="space-y-2.5">{[inicial, ...(ticket.mensajes ?? [])].map(burbuja)}</ol></div>;
 };
 
 // Campo para responder (Enter + Ctrl/Cmd envía), con archivos adjuntos opcionales.
@@ -47,17 +49,21 @@ export const CampoMensaje = ({ onEnviar, borrador = null, placeholder = 'Escribe
   const [texto, setTexto] = useBorrador(borrador && `${borrador}:texto`, '');
   const { busy, error, run } = useAsyncAction();
   const adj = useAdjuntos(borrador);
+  const campo = useRef(null);
   const hayAlgo = !!texto.trim() || (!exigeTexto && adj.archivos.length > 0);
   const enviar = async (e) => {
     e?.preventDefault();
     if (!hayAlgo || busy || adj.procesando) return;
     const ok = await run(() => onEnviar(texto, adj.archivos), 'No se pudo enviar. Revisa tu conexión.');
-    if (ok) { setTexto(''); adj.limpiar(); }
+    if (!ok) return;
+    setTexto(''); adj.limpiar();
+    // El botón se apaga al enviar: se sigue escribiendo donde se estaba
+    if (document.activeElement === document.body || campo.current?.form?.contains(document.activeElement)) campo.current?.focus({ preventScroll: true });
   };
   return (
     <form onSubmit={enviar} className="space-y-1.5">
       <div className="flex items-end gap-2">
-        <textarea value={texto} onChange={e => setTexto(e.target.value)} placeholder={placeholder} rows={2} disabled={disabled} maxLength={2000}
+        <textarea ref={campo} value={texto} onChange={e => setTexto(e.target.value)} placeholder={placeholder} rows={2} disabled={disabled} maxLength={2000}
           aria-label={placeholder} autoFocus={autoFocus} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) enviar(e); }}
           className={`${fieldClass} resize-none flex-1`} />
         <button type="submit" disabled={!hayAlgo || busy || adj.procesando || disabled} aria-label="Enviar mensaje"

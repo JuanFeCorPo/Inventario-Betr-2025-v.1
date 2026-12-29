@@ -7,15 +7,15 @@
 
 import { Fragment, useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { ArrowLeft, Plus, Wrench, Search, Loader2, Inbox, AlertOctagon, CheckCircle2, RotateCcw, Hand, X, UserRoundCheck } from 'lucide-react';
-import { collection } from 'firebase/firestore';
 import { Button, Field, Spinner, StatusDot } from '../components/ui';
 import { fieldClass } from '../components/ui/fieldClasses';
 import useAsyncAction from '../hooks/useAsyncAction';
 import useToast from '../hooks/useToast';
 import { useBorrador } from '../hooks/useSinGuardar';
-import { escuchar } from '../hooks/useConexion';
+import useUsuarios from '../hooks/useUsuarios';
+import usePuestos from '../hooks/usePuestos';
 import { useTicketsTI, useEquipoDelTicket, leerAdjunto } from '../hooks/useTickets';
-import { esMio, meLoAsignaron, personasQueAtienden, vuelveDeMantenimiento, salioDelPuesto, estadoAlResolver, tituloTicket, ordenarTickets, haceCuanto, estaAbierto, pendientesTI, URGENCIAS, CATEGORIAS_TICKET } from '../utils/tickets';
+import { esMio, meLoAsignaron, sinQuienAtienda, personasQueAtienden, vuelveDeMantenimiento, salioDelPuesto, estadoAlResolver, tituloTicket, ordenarTickets, haceCuanto, estaAbierto, pendientesTI, URGENCIAS, CATEGORIAS_TICKET } from '../utils/tickets';
 import { formatFechaHora } from '../utils/format';
 import { coincide, camposTicket } from '../utils/buscar';
 import { teclasRadio, tabRadio } from '../hooks/usePopover';
@@ -26,11 +26,11 @@ import Reasignar from '../components/tickets/Reasignar';
 const FILTROS = [['abiertos', 'Abiertos'], ['mios', 'Míos'], ['resueltos', 'Resueltos'], ['todos', 'Todos']];
 const ESTADOS_FINALES = ['En Uso', 'Disponible', 'Fuera de Servicio'];
 
-const Fila = ({ t, uid, activa, onClick }) => (
+const Fila = ({ t, uid, usuarios, activa, onClick }) => (
   <li>
     <button type="button" onClick={onClick} aria-current={activa ? 'true' : undefined}
       className={`w-full flex items-start gap-3 px-4 py-3 text-left transition-colors ${activa ? 'bg-brand-orange/10' : 'hover:bg-brand-bg/70'}`}>
-      <span className="pt-1.5 w-2 flex-shrink-0">{pendientesTI([t], uid).length > 0 && <PuntoNuevo label="Pide atención" />}</span>
+      <span className="pt-1.5 w-2 flex-shrink-0">{pendientesTI([t], uid, usuarios).length > 0 && <PuntoNuevo label="Pide atención" />}</span>
       <span className="min-w-0 flex-1">
         <span className="flex items-start gap-1.5">
           {t.urgencia === 'bloquea' && estaAbierto(t) && <AlertOctagon size={13} className="mt-1 text-rose-600 flex-shrink-0" aria-label="No puede trabajar" />}
@@ -39,6 +39,7 @@ const Fila = ({ t, uid, activa, onClick }) => (
         <span className="block text-xs text-brand-slate line-clamp-2 break-words">{t.creadoPor?.nombre || t.creadoPor?.email}{t.puestoNombre ? ` · ${t.puestoNombre}` : ''}</span>
         <span className="block text-xs text-brand-gray truncate">{t.descripcion}</span>
         {meLoAsignaron(t, uid) && <span className="block text-xs font-semibold text-brand-ember">Te lo asignaron</span>}
+        {sinQuienAtienda(t, usuarios) && <span className="block text-xs font-semibold text-rose-700">Sin quien lo atienda: {t.tomadoPor} ya no atiende tickets</span>}
       </span>
       <span className="flex flex-col items-end gap-1 flex-shrink-0">
         <EstadoTicket estado={t.estado} />
@@ -57,8 +58,8 @@ const Dato = ({ label, className = '', children }) => (
 
 // Acciones según el estado: tomar, resolver, reabrir. Va con key={t.id}: cada ticket tiene lo suyo,
 // y una solución a medio escribir sigue ahí al volver a él.
-// `equipo`: cómo está hoy (ver useEquipoDelTicket). `admins`: las cuentas, o null mientras cargan.
-const Acciones = ({ t, user, equipo, admins, acciones, onAviso }) => {
+// `equipo`: cómo está hoy (ver useEquipoDelTicket). `sinPuesto`: el puesto del ticket se eliminó. `admins`: las cuentas, o null mientras cargan.
+const Acciones = ({ t, user, equipo, sinPuesto, admins, acciones, onAviso }) => {
   const [mantenimiento, setMantenimiento] = useState(false);
   const [solucion, setSolucion] = useBorrador(`solucion:${t.id}`, '');
   const [pasando, setPasando] = useState(false);
@@ -68,6 +69,8 @@ const Acciones = ({ t, user, equipo, admins, acciones, onAviso }) => {
   const [registrar, setRegistrar] = useState(true);
   const [estadoFinal, setEstadoFinal] = useState(null); // null: el que se propone
   const [errorSol, setErrorSol] = useState('');
+  const campoSol = useRef(null);
+  const conHoja = !!t.puestoId && !sinPuesto;
   const { busy, error, run } = useAsyncAction();
 
   if (t.estado === 'resuelto') {
@@ -89,11 +92,11 @@ const Acciones = ({ t, user, equipo, admins, acciones, onAviso }) => {
 
   const resolver = (e) => {
     e.preventDefault();
-    if (solucion.trim().length < 3) { setErrorSol('Escribe qué se hizo para solucionarlo.'); return; }
+    if (solucion.trim().length < 3) { setErrorSol('Escribe qué se hizo para solucionarlo.'); campoSol.current?.focus(); return; }
     run(async () => {
-      await acciones.resolver(t, { solucion, registrarEnHoja: registrar, estadoEquipo: vuelve ? estadoFinal : null });
+      await acciones.resolver(t, { solucion, registrarEnHoja: registrar && conHoja, estadoEquipo: vuelve ? estadoFinal : null });
       setResolviendo(false); setSolucion('');
-      onAviso(registrar && t.puestoId ? `Ticket resuelto y registrado en la hoja de vida de ${t.puestoNombre}` : 'Ticket resuelto');
+      onAviso(registrar && conHoja ? `Ticket resuelto y registrado en la hoja de vida de ${t.puestoNombre}` : 'Ticket resuelto');
     }, 'No se pudo resolver. Revisa tu conexión e inténtalo de nuevo.');
   };
 
@@ -137,13 +140,14 @@ const Acciones = ({ t, user, equipo, admins, acciones, onAviso }) => {
       </>) : (
         <form onSubmit={resolver} noValidate className="space-y-3 p-3 rounded-xl border border-emerald-200 bg-emerald-50/50 animate-reveal">
           <Field label="¿Qué se hizo?" required error={errorSol} hint={`${t.creadoPor?.nombre?.split(' ')[0] || 'La persona'} lo recibe como respuesta.`}>
-            <textarea value={solucion} onChange={e => { setSolucion(e.target.value); setErrorSol(''); }} autoFocus aria-invalid={!!errorSol}
+            <textarea ref={campoSol} value={solucion} onChange={e => { setSolucion(e.target.value); setErrorSol(''); }} autoFocus aria-invalid={!!errorSol}
               placeholder="Ej: se cambió el mouse por el BM-INV-0538 y quedó funcionando." className={`${fieldClass} h-20 resize-none bg-white`} />
           </Field>
-          {t.puestoId && (
+          {sinPuesto && <p className="text-xs text-brand-slate">{t.puestoNombre} ya no existe{equipo ? `: el arreglo queda en la ficha de ${nombreEquipo}` : ''}.</p>}
+          {conHoja && (
             <label className="flex items-start gap-2 min-h-11 py-3 raton:min-h-0 raton:py-0 text-xs text-brand-slate cursor-pointer">
               <input type="checkbox" checked={registrar} onChange={e => setRegistrar(e.target.checked)} className="mt-0.5 w-4 h-4 rounded border-brand-border" />
-              <span>Registrar en la hoja de vida de <b>{t.puestoNombre}</b> (el reporte como Novedad y esto como Correctivo)</span>
+              <span>Registrar en la hoja de vida de <b>{t.puestoNombre}</b> (el reporte como Novedad y esto como Correctivo){!registrar && equipo && <span className="block mt-0.5 text-brand-ink">Sin marcar, el arreglo queda solo en la ficha de {nombreEquipo}.</span>}</span>
             </label>
           )}
           {deBaja && <p className="text-xs text-brand-slate">{nombreEquipo} está dado de baja y así sigue: resolver el ticket no lo cambia.</p>}
@@ -167,7 +171,7 @@ const Acciones = ({ t, user, equipo, admins, acciones, onAviso }) => {
   );
 };
 
-const Detalle = ({ t, user, equipo, admins, isAdmin, acciones, onCerrar, onAviso, onVerPuesto, cargarAdjunto }) => (
+const Detalle = ({ t, user, equipo, sinPuesto, admins, isAdmin, acciones, onCerrar, onAviso, onVerPuesto, cargarAdjunto }) => (
   <article className="bg-white border border-brand-border rounded-2xl shadow-card">
     <header className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-brand-border">
       <div className="min-w-0">
@@ -191,7 +195,8 @@ const Detalle = ({ t, user, equipo, admins, isAdmin, acciones, onCerrar, onAviso
       {t.registradoPor && <Dato label="Registrado por">{t.registradoPor}</Dato>}
       <Dato label="Puesto">
         {t.puestoNombre}
-        {t.puestoId && onVerPuesto && (
+        {sinPuesto && <span className="block text-xs text-brand-gray">Ya no existe</span>}
+        {t.puestoId && !sinPuesto && onVerPuesto && (
           <button type="button" onClick={() => onVerPuesto(t.puestoId)}
             className="block min-h-11 raton:min-h-0 raton:py-1 text-xs font-medium text-brand-ember underline underline-offset-2 decoration-brand-ember/40 hover:decoration-brand-ember">
             Ver hoja de vida
@@ -204,9 +209,9 @@ const Detalle = ({ t, user, equipo, admins, isAdmin, acciones, onCerrar, onAviso
       )}
       <Dato label="Recibido">{(formatFechaHora(t.creadoAt?.toDate?.()) || '').replace(/\s([ap]\.)\s?(m\.)/, '\u00a0$1\u00a0$2')}</Dato>
       <Dato label="Urgencia">{URGENCIAS[t.urgencia]?.label}</Dato>
-      <Dato label={t.estado === 'resuelto' ? 'Resuelto por' : 'Lo atiende'}>{t.estado === 'resuelto' ? t.resueltoPor : t.tomadoPor}</Dato>
+      <Dato label={t.estado === 'resuelto' ? 'Resuelto por' : 'Lo atiende'}>{t.estado === 'resuelto' ? t.resueltoPor : t.tomadoPor}{sinQuienAtienda(t, admins) && <span className="block text-xs font-medium text-rose-700">Ya no atiende tickets</span>}</Dato>
     </dl>
-    {isAdmin && <div className="px-5 py-3 border-b border-brand-border bg-brand-bg/40"><Acciones key={t.id} t={t} user={user} equipo={equipo} admins={admins} acciones={acciones} onAviso={onAviso} /></div>}
+    {isAdmin && <div className="px-5 py-3 border-b border-brand-border bg-brand-bg/40"><Acciones key={t.id} t={t} user={user} equipo={equipo} sinPuesto={sinPuesto} admins={admins} acciones={acciones} onAviso={onAviso} /></div>}
     <div className="px-5 py-4 space-y-4">
       <Conversacion ticket={t} yo="ti" cargarAdjunto={cargarAdjunto} />
       {isAdmin && t.estado === 'recibido' && <p className="text-xs text-brand-slate">Al responder, el ticket queda en proceso a tu nombre.</p>}
@@ -245,14 +250,11 @@ const SolicitudesScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAt
   };
 
   // Las cuentas, para saber a quién se le puede pasar un ticket
-  const [admins, setAdmins] = useState(null);
-  useEffect(() => {
-    if (!isAdmin) return undefined;
-    return escuchar(collection(db, 'users'), snap => setAdmins(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.role === 'Administrador')));
-  }, [db, isAdmin]);
+  const usuarios = useUsuarios(db, isAdmin);
+  const { puestos, archivados, loading: cargandoPuestos } = usePuestos(db, user);
 
   const abiertos = tickets.filter(estaAbierto).length;
-  const nuevas = pendientesTI(tickets, user.uid).length;
+  const nuevas = pendientesTI(tickets, user.uid, usuarios).length;
   const mios = tickets.filter(t => estaAbierto(t) && esMio(t, user)).length;
   const lista = useMemo(() => {
     return ordenarTickets(tickets.filter(t =>
@@ -262,6 +264,7 @@ const SolicitudesScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAt
 
   const sel = tickets.find(t => t.id === selId);
   const equipo = useEquipoDelTicket(db, sel?.equipoId);
+  const sinPuesto = !!sel?.puestoId && !cargandoPuestos && ![...puestos, ...archivados].some(p => p.id === sel.puestoId);
   const noExiste = !!deRuta && !loading && !tickets.some(t => t.id === deRuta);
   useEffect(() => {
     if (!noExiste) return;
@@ -333,14 +336,14 @@ const SolicitudesScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAt
               </div>
             ) : (
               <ul className="divide-y divide-brand-border max-h-[calc(100vh-220px)] overflow-y-auto">
-                {lista.map(t => <Fila key={t.id} t={t} uid={user.uid} activa={t.id === selId} onClick={() => abrirTicket(t.id)} />)}
+                {lista.map(t => <Fila key={t.id} t={t} uid={user.uid} usuarios={usuarios} activa={t.id === selId} onClick={() => abrirTicket(t.id)} />)}
               </ul>
             )}
           </section>
 
           <div className={sel ? '' : 'hidden lg:block'}>
             {sel ? (
-              <Detalle t={sel} user={user} equipo={equipo} admins={admins} isAdmin={isAdmin} acciones={acciones} cargarAdjunto={cargarAdjunto} onCerrar={() => onAtras({ ver: filtro === 'abiertos' ? '' : filtro, q: term.trim() })} onAviso={(m) => showToast(m)}
+              <Detalle t={sel} user={user} equipo={equipo} sinPuesto={sinPuesto} admins={usuarios} isAdmin={isAdmin} acciones={acciones} cargarAdjunto={cargarAdjunto} onCerrar={() => onAtras({ ver: filtro === 'abiertos' ? '' : filtro, q: term.trim() })} onAviso={(m) => showToast(m)}
                 onVerPuesto={onNavigate ? (puestoId) => onNavigate('puestos', { puestoId }) : undefined} />
             ) : (
               <div className="bg-white/60 border border-dashed border-brand-border rounded-2xl py-16 text-center text-sm text-brand-gray">Elige un ticket para verlo.</div>

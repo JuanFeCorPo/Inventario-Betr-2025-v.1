@@ -78,14 +78,63 @@ export const equiposPorCasilla = (equipos) => {
   return out;
 };
 
-// Casillas básicas vacías: un puesto con CPU necesita monitor, teclado y mouse;
-// uno con portátil (o sin equipo principal) solo necesita el equipo principal.
-export const casillasVacias = (equipos) => {
+// ── Lo que el puesto tiene sin Nº de inventario ──
+// Va en Observaciones, una línea por componente ("Monitor: Samsung 24 sin placa"): su casilla está llena.
+const LINEA_COMPONENTE = /^(Aud[ií]fonos|Accesorios|Celular|Mouse|Teclado|Monitor|Ups)\s*:\s*(.+)$/i;
+export const componentesSinCodigo = (observaciones) => {
+  const porCasilla = Object.fromEntries(CASILLAS.map(c => [c.key, []]));
+  const notas = [];
+  for (const cruda of String(observaciones ?? '').split('\n')) {
+    const linea = cruda.trim();
+    const m = linea.match(LINEA_COMPONENTE);
+    if (m) porCasilla[plano(m[1])].push(m[2].trim());
+    else if (linea) notas.push(linea);
+  }
+  return { porCasilla, notas: notas.join('\n') };
+};
+
+// Un combo de teclado y mouse llena las dos casillas con un solo Nº. Devuelve el equipo que trae lo de `key`, o null.
+const esCombo = (e) => {
+  const t = plano(e.nombre).replace(/pad\s*mouse|mouse\s*pad/g, '');
+  return /\bcombo\b/.test(t) || (/teclado|keyboard/.test(t) && /mouse|raton/.test(t));
+};
+export const incluidoEn = (key, equipos) => {
+  const otra = { teclado: 'mouse', mouse: 'teclado' }[key];
+  return otra ? equipos.find(e => casillaDe(e) === otra && esCombo(e)) ?? null : null;
+};
+
+// ── Casillas que no aplican ──
+// Un computador todo en uno ya trae la pantalla: no le falta monitor. Se reconoce por el
+// nombre o el modelo; lo demás se marca a mano en la hoja (`puesto.noAplica = { monitor: idDelComputador }`).
+// La marca vale para ese computador: si lo cambian por otro, el puesto vuelve a pedir la casilla.
+export const esTodoEnUno = (e) => /\ball[\s-]*in[\s-]*one\b|\btodo[\s-]*en[\s-]*uno\b|\baio\b|\bimac\b|\b(pro|elite)[\s-]*one\b/i.test(`${e?.nombre ?? ''} ${e?.modelo ?? ''}`);
+// Devuelve 'manual', 'todoEnUno' o null.
+export const noAplicaCasilla = (key, equipos, puesto = null) => {
+  const { principal } = equiposPorCasilla(equipos);
+  const marcada = puesto?.noAplica?.[key];
+  if (marcada && principal.some(e => e.id === marcada)) return 'manual';
+  const cpus = principal.filter(e => e.categoria === 'CPU');
+  return key === 'monitor' && cpus.length > 0 && cpus.every(esTodoEnUno) ? 'todoEnUno' : null;
+};
+
+// Casillas básicas vacías: un puesto con CPU necesita monitor, teclado y mouse (menos las que no
+// aplican); uno con portátil (o sin equipo principal) solo necesita el equipo principal.
+export const casillasVacias = (equipos, puesto = null) => {
   const por = equiposPorCasilla(equipos);
   const conCpu = por.principal.some(e => e.categoria === 'CPU');
   const basicas = conCpu ? ['principal', 'monitor', 'teclado', 'mouse'] : ['principal'];
-  return basicas.filter(k => por[k].length === 0);
+  const { porCasilla } = componentesSinCodigo(puesto?.observaciones);
+  return basicas.filter(k => por[k].length === 0 && porCasilla[k].length === 0 && !incluidoEn(k, equipos) && !noAplicaCasilla(k, equipos, puesto));
 };
+
+// Otro puesto con el mismo nombre (sin contar tildes ni mayúsculas): se avisa al crear o editar.
+export const mismoNombre = (puestos, nombre, id = null) => {
+  const n = plano(nombre).replace(/\s+/g, ' ').trim();
+  return n ? puestos.find(p => p.id !== id && plano(p.nombre).replace(/\s+/g, ' ').trim() === n) ?? null : null;
+};
+
+// Disponible es "libre en stock": un equipo de un puesto en uso sale de él al quedar así.
+export const saleAlQuedar = (estado, puesto) => estado === 'Disponible' && !!puesto && !puesto.archivado;
 
 // "SN - 0ACH…", "S/N:UD24…" → solo el serial (para no repetir "SN").
 export const serialLimpio = (s) => {
@@ -94,19 +143,23 @@ export const serialLimpio = (s) => {
   return /^(N\/?A|NO APLICA|-)$/i.test(t) ? '' : t;
 };
 
+// Lo que dice una lista de un puesto con un equipo que no se puede usar: en mantenimiento no es una falla.
+export const textoFalla = ({ fuera, conFalla }) => (fuera ? `${fuera} con falla` : `${conFalla} en mantenimiento`);
+
 // Estado de un puesto para listas y para Inicio: falla, lo que le falta y mantenimiento.
-// `gravedad`: 3 = equipo con falla, 2 = le falta algo, 1 = mantenimiento vencido, 0 = al día.
+// `gravedad`: 3 = equipo con falla o en mantenimiento, 2 = le falta algo, 1 = mantenimiento vencido, 0 = al día.
 export const resumenPuesto = (puesto, equipos) => {
   const principal = equipoPrincipal(equipos);
   // Un puesto puede tener más de un computador: cuenta el que esté vencido o venza antes
   const mant = [principal, ...equipos].map(e => (e ? getMaintenanceInfo(e) : null)).filter(Boolean)
     .sort((a, b) => a.diasRestantes - b.diasRestantes)[0] ?? null;
-  const conFalla = equipos.filter(e => e.estado === 'Fuera de Servicio' || e.estado === 'En Mantenimiento').length;
+  const fuera = equipos.filter(e => e.estado === 'Fuera de Servicio').length;
+  const conFalla = fuera + equipos.filter(e => e.estado === 'En Mantenimiento').length;
   const compartido = grupoDe(puesto).nombre === 'Compartidos';
-  const faltan = compartido || equipos.length === 0 ? [] : casillasVacias(equipos);
+  const faltan = compartido || equipos.length === 0 ? [] : casillasVacias(equipos, puesto);
   const vencido = !!mant && mant.diasRestantes < 0;
   const gravedad = conFalla > 0 ? 3 : faltan.length ? 2 : vencido ? 1 : 0;
-  return { principal, mant, conFalla, vencido, faltan, gravedad, pendiente: gravedad > 0 };
+  return { principal, mant, fuera, conFalla, vencido, faltan, gravedad, pendiente: gravedad > 0 };
 };
 
 // ── Equipo de trabajo (la carpeta de Drive: "1. Optimización", "5. Diseño"…) ──

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
 import { Modal, Button, StatusBadge, NewBadge, FormActions, FormError, Spinner } from '../ui';
 import HistoryTimeline from '../HistoryTimeline';
 import { exportItemHistory } from '../../utils/excel';
@@ -263,7 +263,10 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
     <AnularModal registro={porAnular} onClose={() => setPorAnular(null)} onConfirm={async (r, motivo) => { await onAnular(item, r, motivo); setPorAnular(null); }} />
     {onRegistrarEvento && (
       <EventoModal isOpen={eventoOpen} onClose={() => setEventoOpen(false)}
-        aviso={vaEnCronograma(item) ? 'Un preventivo también actualiza su próximo mantenimiento.' : ''}
+        aviso={(tipo) => [
+          puesto && !puesto.archivado ? <>Queda en su ficha y en la hoja de vida de <span className="font-medium text-brand-slate">{puesto.nombre}</span>. </> : 'Queda en la ficha de este equipo. ',
+          tipo === 'preventivo' && vaEnCronograma(item) ? 'También actualiza su próximo mantenimiento.' : '',
+        ].map((x, i) => <Fragment key={i}>{x}</Fragment>)}
         onConfirm={async (ev) => { await onRegistrarEvento(item, ev); setEventoOpen(false); }} />
     )}
     </>

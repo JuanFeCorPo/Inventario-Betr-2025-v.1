@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cambiosLegibles, esElMismo, sePuedeAnular, soloCambios, ultimoTrasAnular, vigentes } from './historial';
+import { cambiosLegibles, esElMismo, faltantesEnPuestos, sePuedeAnular, soloCambios, ultimoTrasAnular, vigentes } from './historial';
 
 const ts = (iso) => { const d = new Date(`${iso}T12:00:00`); return { toDate: () => d, toMillis: () => d.getTime() }; };
 const prev = (iso, extra = {}) => ({ id: iso, tipo: 'preventivo', fecha: ts(iso), timestamp: ts('2026-12-29'), descripcion: 'Limpieza', ...extra });
@@ -77,5 +77,29 @@ describe('cambiosLegibles', () => {
       { campo: 'Último mantenimiento', de: '1/1/2026', a: '2/2/2026' },
       { campo: 'Sin mantenimiento', de: '', a: 'Sí' },
     ]);
+  });
+});
+
+describe('faltantesEnPuestos', () => {
+  const en = (iso, extra) => prev(iso, { timestamp: ts(iso), ...extra });
+  const buscar = (items, deEquipos, dePuestos) => faltantesEnPuestos(items, new Map(Object.entries(deEquipos)), new Map(Object.entries(dePuestos))).map(f => `${f.registro.id}→${f.puestoId}`);
+  const e1 = { id: 'e1', puestoId: 'p1' };
+  it('solo lo que no tiene gemelo en la hoja', () => {
+    const deEquipos = { e1: [en('2026-03-01'), en('2026-04-01'), en('2026-05-01', { registroId: 'r', puestoId: 'p1' })] };
+    expect(buscar([e1], deEquipos, { p1: [en('2026-03-01', { equipoId: 'e1' })] })).toEqual(['2026-04-01→p1']);
+  });
+  it('no trae anulados, importados, tickets, cambios ni equipos sin puesto', () => {
+    const deEquipos = { e1: [en('2026-03-01', { anulado: {} }), en('2026-03-02', { importado: true }), en('2026-03-03', { action: 'Mantenimiento correctivo (ticket T-0101-AAA).' }), { id: 'x', action: 'Equipo modificado.', timestamp: ts('2026-03-04') }], e2: [en('2026-03-01')] };
+    expect(buscar([e1, { id: 'e2' }], deEquipos, { p1: [] })).toEqual([]);
+  });
+  it('va al puesto donde estaba el equipo al registrarlo', () => {
+    const dePuestos = {
+      p0: [{ tipo: 'cambio', equipoId: 'e1', retirado: { equipoId: 'e1' }, timestamp: ts('2026-06-01') }],
+      p1: [{ tipo: 'cambio', equipoId: 'e1', timestamp: ts('2026-06-01') }],
+    };
+    expect(buscar([e1], { e1: [en('2026-05-01'), en('2026-07-01')] }, dePuestos)).toEqual(['2026-05-01→p0', '2026-07-01→p1']);
+  });
+  it('si llegó del stock, lo anterior no es del puesto', () => {
+    expect(buscar([e1], { e1: [en('2026-05-01')] }, { p1: [{ tipo: 'cambio', equipoId: 'e1', timestamp: ts('2026-06-01') }] })).toEqual([]);
   });
 });

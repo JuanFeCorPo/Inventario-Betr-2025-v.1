@@ -10,7 +10,7 @@
 //  El Excel se llena sobre la plantilla real (utils/hojaDeVidaExport.js).
 // ─────────────────────────────────────────────
 
-import { CASILLAS, casillaDe, casillaPorTexto, serialLimpio, recientesPrimero } from './puestos';
+import { CASILLAS, componentesSinCodigo, incluidoEn, noAplicaCasilla, casillaDe, casillaPorTexto, serialLimpio, recientesPrimero } from './puestos';
 import { formatFecha } from './format';
 import { vigentes } from './historial';
 
@@ -119,9 +119,13 @@ export function datosHojaPuesto({ puesto, equipos = [], principal = null, histor
     componentes[cas].push({ texto: textoComponente(e.numeroInventario, e.nombre, e.numeroSerial, cas === 'principal' ? '' : texto(e.cargador)), retirado: false });
   }
   // Lo que el puesto tiene sin código de inventario (audífonos por serial, pad mouse) vive en Observaciones
-  for (const linea of texto(puesto.observaciones).split('\n')) {
-    const m = linea.match(/^(Aud[ií]fonos|Accesorios|Celular|Mouse|Teclado|Monitor|Ups)\s*:\s*(.+)$/i);
-    if (m) componentes[casillaPorTexto(m[1].toLowerCase() === 'accesorios' ? '' : m[1])].push({ texto: m[2].trim(), retirado: false });
+  const { porCasilla } = componentesSinCodigo(puesto.observaciones);
+  for (const { key } of CASILLAS) {
+    componentes[key].push(...porCasilla[key].map(t => ({ texto: t, retirado: false })));
+    if (componentes[key].length) continue;
+    const combo = incluidoEn(key, equipos);
+    if (combo) componentes[key].push({ texto: `Incluido en ${combo.numeroInventario || combo.nombre}`, retirado: false });
+    else if (noAplicaCasilla(key, equipos, puesto)) componentes[key].push({ texto: NO_APLICA, retirado: false });
   }
   for (const r of retiradosDelPuesto(historial, items, equipos)) {
     componentes[r.casilla]?.push({ texto: textoComponente(r.codigo, r.nombre, r.serial), retirado: true });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { codigoTicket, tituloTicket, ordenarTickets, pendientesTI, haceCuanto, validarTicket, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, firmaRespuesta, tituloPestana, tituloPestanaTI, avisoParaTI, novedadParaColaborador, personasParaTicket, reapertura, esMio, ticketRepetido, personasQueAtienden, meLoAsignaron, vuelveDeMantenimiento, estadoAlResolver } from './tickets';
+import { codigoTicket, tituloTicket, ordenarTickets, pendientesTI, haceCuanto, validarTicket, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, firmaRespuesta, tituloPestana, tituloPestanaTI, avisoParaTI, novedadParaColaborador, personasParaTicket, reapertura, esMio, ticketRepetido, personasQueAtienden, sinQuienAtienda, meLoAsignaron, vuelveDeMantenimiento, estadoAlResolver } from './tickets';
 
 const ts = (ms) => ({ toMillis: () => ms });
 
@@ -192,5 +192,26 @@ describe('reasignar, míos y repetidos', () => {
   it('quienAtiende no muestra a quien lo llevaba antes de pasarlo', () => {
     const t = { tomadoPor: 'nuevo@x.com', mensajes: [{ autor: 'ti', nombre: 'Ana Ruiz' }, { autor: 'ti', nombre: 'Ana Ruiz', reasignado: true }] };
     expect(quienAtiende(t)).toBe('nuevo');
+  });
+});
+
+describe('tickets que se quedaron sin quien los atienda', () => {
+  const ana = { id: 'a', role: 'Administrador', nombre: 'Ana', active: true };
+  const t = { estado: 'en_proceso', tomadoPor: 'Ana', tomadoPorUid: 'a', vistoPorTI: true };
+  it('si perdió el acceso, el rol o la cuenta', () => {
+    expect(sinQuienAtienda(t, [ana])).toBe(false);
+    expect(sinQuienAtienda(t, [{ ...ana, active: false }])).toBe(true);
+    expect(sinQuienAtienda(t, [{ ...ana, role: 'Lector' }])).toBe(true);
+    expect(sinQuienAtienda({ ...t, tomadoPorUid: undefined }, [ana])).toBe(false);
+  });
+  it('no se dice nada sin leer las cuentas, ni de un ticket resuelto', () => {
+    expect(sinQuienAtienda(t, null)).toBe(false);
+    expect(sinQuienAtienda(t, [])).toBe(false);
+    expect(sinQuienAtienda({ ...t, estado: 'resuelto' }, [{ ...ana, active: false }])).toBe(false);
+  });
+  it('pide atención a todo T.I.', () => {
+    expect(pendientesTI([t], 'b', [ana])).toHaveLength(0);
+    expect(pendientesTI([t], 'b', [{ ...ana, active: false }])).toHaveLength(1);
+    expect(avisoParaTI(t, 'b', [{ ...ana, active: false }]).titulo).toBe('Un ticket quedó sin quien lo atienda');
   });
 });

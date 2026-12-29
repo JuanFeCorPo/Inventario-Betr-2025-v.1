@@ -128,11 +128,16 @@ const datosModal = (r) => ({ equipo: r?.item, ubicacion: r?.ubic.titulo, proxima
 // En celular (también acostado) el cronograma de doce meses no cabe: se entra por lo urgente
 const esCelular = () => window.matchMedia('(max-width: 639px), (max-height: 500px)').matches;
 
+const vistaDe = (ver) => (VISTAS.some(([k]) => k === ver) ? ver : esCelular() ? 'urgencia' : 'cronograma');
+
 const MaintenanceScreen = ({ db, user, onBack, nav, onReflejar }) => {
   const isAdmin = user.role === 'Administrador';
   const { items, loading, registrarEvento: registrarEnEquipo } = useInventory(db, user);
   const { puestos, archivados, loading: cargandoPuestos, registrarEvento: registrarEnPuesto, registrarPreventivos, incluirEnMantenimiento } = usePuestos(db, user);
-  const [vista, setVista] = useState(() => (VISTAS.some(([k]) => k === nav.params.ver) ? nav.params.ver : esCelular() ? 'urgencia' : 'cronograma'));
+  const [vista, setVista] = useState(() => vistaDe(nav.params.ver));
+  // Atrás, o llegar desde otro lado, trae su propia vista
+  useEffect(() => { setVista(vistaDe(nav.params.ver)); setElegidos(null); // eslint-disable-next-line react-hooks/exhaustive-deps -- una vez por navegación
+  }, [nav.n]);
   useEffect(() => { onReflejar({ ver: vista === (esCelular() ? 'urgencia' : 'cronograma') ? '' : vista }); }, [vista, onReflejar]);
   const [target, setTarget] = useState(null); // { item, info?, ubic, fechaInicial? }
   const [elegidos, setElegidos] = useState(null); // Set de ids mientras se eligen varios
@@ -257,7 +262,7 @@ const MaintenanceScreen = ({ db, user, onBack, nav, onReflejar }) => {
 
       {/* Barra de la selección: siempre a la vista (en celular, sobre las pestañas) */}
       {elegidos && (
-        <div data-barra-seleccion className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] bajo:bottom-14 lg:bottom-4 z-20 flex justify-center px-4 pb-2 animate-reveal">
+        <div data-barra-seleccion className="print:hidden sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] bajo:bottom-14 lg:bottom-4 z-20 flex justify-center px-4 pb-2 animate-reveal">
           <div className="flex items-center gap-4 bg-brand-ink text-white rounded-2xl shadow-xl pl-5 pr-2 py-2">
             <p role="status" className="text-sm tabular-nums whitespace-nowrap">{filasElegidas.length} elegido{filasElegidas.length === 1 ? '' : 's'}</p>
             <Button size="sm" disabled={filasElegidas.length === 0} onClick={() => setRegistrarVarios(true)}>Registrar mantenimiento</Button>

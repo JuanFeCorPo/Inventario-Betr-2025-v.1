@@ -9,6 +9,7 @@ import useInventory from './useInventory';
 import usePuestos from './usePuestos';
 import useDismissedAlerts from './useDismissedAlerts';
 import { useTicketsPendientes } from './useTickets';
+import useUsuarios from './useUsuarios';
 import { computeAlerts } from '../utils/alerts';
 import { isAlertDismissed } from '../utils/dismissedAlerts';
 import { countOverdueMaintenance } from '../utils/maintenance';
@@ -19,11 +20,15 @@ const useResumenTI = (db, user) => {
   const { items, loading: cargandoItems } = useInventory(db, user);
   const { puestos, archivados } = usePuestos(db, user);
   const { tickets, loading: cargandoTickets } = useTicketsPendientes(db);
+  // Para saber si quien lleva un ticket sigue atendiendo
+  const esAdmin = user?.role === 'Administrador';
+  const usuarios = useUsuarios(db, esAdmin);
+  const cargandoAvisos = cargandoTickets || (esAdmin && !usuarios);
   const { dismissedMap, dismissAlert, mostrarAlerta } = useDismissedAlerts(db, user);
 
   return useMemo(() => {
     const uid = user?.uid;
-    const solicitudes = pendientesTI(tickets);
+    const solicitudes = pendientesTI(tickets, undefined, usuarios);
     const mios = tickets.filter(t => meLoAsignaron(t, uid));
     const bloquean = solicitudes.filter(t => t.urgencia === 'bloquea').length;
     const puestosPendientes = puestos.filter(p => resumenPuesto(p, equiposDelPuesto(items, p.id)).pendiente).length;
@@ -40,15 +45,15 @@ const useResumenTI = (db, user) => {
       severity: mios.some(t => t.urgencia === 'bloquea') ? 'high' : 'medium',
       message: mios.length === 1 ? `Te asignaron un ticket: ${tituloTicket(mios[0])}` : `Te asignaron ${mios.length} tickets`,
     }] : [];
-    const porRevisar = pendientesTI(tickets, uid);
+    const porRevisar = pendientesTI(tickets, uid, usuarios);
     const alerts = [...avisoMios, ...avisoTickets, ...computeAlerts(items).filter(a => !isAlertDismissed(dismissedMap, a))];
     return {
       // Lo que recorre el buscador global (los tickets, solo los abiertos)
       datos: { items, puestos: [...puestos, ...archivados], tickets }, cargandoItems,
-      alerts, dismissAlert, mostrarAlerta, ticketsPendientes: porRevisar, cargandoTickets,
+      alerts, dismissAlert, mostrarAlerta, ticketsPendientes: porRevisar, cargandoTickets: cargandoAvisos, usuarios,
       conteos: { solicitudes: porRevisar.length, puestos: puestosPendientes, mantenimientos: countOverdueMaintenance(items) },
     };
-  }, [items, cargandoItems, puestos, archivados, tickets, cargandoTickets, dismissedMap, dismissAlert, mostrarAlerta, user?.uid]);
+  }, [items, cargandoItems, puestos, archivados, tickets, cargandoAvisos, usuarios, dismissedMap, dismissAlert, mostrarAlerta, user?.uid]);
 };
 
 export default useResumenTI;

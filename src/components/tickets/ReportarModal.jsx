@@ -120,7 +120,7 @@ const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: sus
   const sinCuenta = persona && !persona.uid;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!descripcion.trim() || adj.archivos.length > 0} title={deOtro ? 'Nuevo ticket' : 'Reportar un problema'}>
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} sucio={!!descripcion.trim() || adj.archivos.length > 0} title={deOtro ? 'Nuevo ticket' : 'Reportar un problema'}>
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
         {recuperado && <p role="status" className="text-sm text-brand-slate bg-brand-bg rounded-xl px-3.5 py-3">Aquí está lo que habías escrito. Si tenías archivos, agrégalos otra vez.</p>}
         {deOtro && (persona ? (

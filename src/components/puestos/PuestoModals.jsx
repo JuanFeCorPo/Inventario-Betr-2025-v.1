@@ -10,6 +10,7 @@ import { CATEGORY_ICONS } from '../../config/categoryIcons';
 import {
   AREAS, TIPOS_EVENTO, correoValido, etiquetaEquipo, etiquetaCasilla, casillaEnFrase, casillaDe,
   candidatosParaCasilla, gruposDelArea, grupoDe, agruparPuestos, equiposDelPuesto, SIN_GRUPO,
+  mismoNombre,
 } from '../../utils/puestos';
 
 // Estados en los que puede quedar un equipo al salir de un puesto.
@@ -84,6 +85,7 @@ export const PuestoFormModal = ({ isOpen, onClose, onSave, puesto, puestos = [],
   const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); setErrors(e => ({ ...e, [k]: '' })); };
   const setPersona = (i, k, v) => set('personas', form.personas.map((p, j) => (j === i ? { ...p, [k]: v } : p)));
   const escribiendoGrupo = form.grupo === OTRO_GRUPO;
+  const repetido = form.nombre !== (puesto?.nombre ?? '') ? mismoNombre(puestos, form.nombre, puesto?.id) : null;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -106,9 +108,11 @@ export const PuestoFormModal = ({ isOpen, onClose, onSave, puesto, puestos = [],
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={JSON.stringify(form) !== inicial.current} title={puesto ? 'Editar puesto' : 'Nuevo puesto'}>
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} sucio={JSON.stringify(form) !== inicial.current} title={puesto ? 'Editar puesto' : 'Nuevo puesto'}>
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
-        <Field label="Nombre del puesto" required error={errors.nombre} hint='Ej: "Optimización #7" o "Coor. Contable"'>
+        <Field label="Nombre del puesto" required error={errors.nombre} hint={repetido
+          ? <span role="status" className="text-amber-900">Ya hay un puesto con ese nombre en {grupoDe(repetido).nombre} · {repetido.area}. Puedes guardarlo, pero será difícil distinguirlos.</span>
+          : 'Ej: "Optimización #7" o "Coor. Contable"'}>
           <input value={form.nombre} onChange={e => set('nombre', e.target.value)} autoFocus
             aria-required="true" aria-invalid={!!errors.nombre} className={fieldClass} />
         </Field>
@@ -241,7 +245,7 @@ export const CasillaPickerModal = ({ isOpen, onClose, items, puestos, puesto, ca
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!motivo.trim()}
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} sucio={!!motivo.trim()}
       title={reemplazo ? `Reemplazar ${nombreCasilla}` : `Agregar ${nombreCasilla} a ${puesto?.nombre ?? 'el puesto'}`}>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {reemplazo && (
@@ -399,7 +403,7 @@ export const TrasladarModal = ({ isOpen, onClose, equipo, origen, puestos, items
   );
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!motivo.trim()} title={or ? 'Trasladar equipo' : 'Asignar a un puesto'}>
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} sucio={!!motivo.trim()} title={or ? 'Trasladar equipo' : 'Asignar a un puesto'}>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="flex items-center gap-3 p-3 rounded-xl bg-brand-bg">
           <div className="min-w-0 flex-1">
@@ -466,7 +470,7 @@ export const AsignarVariosModal = ({ isOpen, onClose, lista = [], puestos, onCon
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} title={`Asignar ${lista.length} equipo${s(lista.length)} a un puesto`}>
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} title={`Asignar ${lista.length} equipo${s(lista.length)} a un puesto`}>
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {!destino ? <ListaPuestosDestino puestos={puestos} onElegir={setDestino} /> : (
           <div className="space-y-3 animate-reveal">
@@ -519,7 +523,7 @@ export const EliminarPuestoModal = ({ isOpen, onClose, puesto, equipos = [], onC
     run(() => onConfirm(), 'No se pudo eliminar el puesto. Revisa tu conexión e inténtalo de nuevo.');
   };
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} title="Eliminar puesto" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} title="Eliminar puesto" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <p className="text-sm text-brand-ink">Se elimina <span className="font-semibold">“{p.nombre}”</span>.</p>
         <ul className="text-sm text-brand-slate space-y-1.5 list-disc pl-5">
@@ -564,7 +568,7 @@ export const RetirarModal = ({ isOpen, onClose, equipo, onConfirm }) => {
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!motivo.trim()} title="Retirar del puesto" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} sucio={!!motivo.trim()} title="Retirar del puesto" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <p className="text-sm text-brand-slate">Sale: <span className="font-semibold text-brand-ink">{etiquetaEquipo(ultimo)}</span></p>
         <Field label="Queda en el inventario como">
@@ -585,7 +589,7 @@ export const RetirarModal = ({ isOpen, onClose, equipo, onConfirm }) => {
 };
 
 // ── Mantenimiento o novedad (lo mismo que el formato F-MAN) ──
-// `aviso` reemplaza el texto que explica a dónde va el registro (lo usa la hoja de un equipo suelto).
+// `aviso(tipo)` reemplaza el texto que explica a dónde va el registro (lo usa la ficha de un equipo).
 const hayMasReciente = (e, iso) => !!iso && isoDeTimestamp(e?.ultimoMantenimiento) > iso;
 const TIPOS_REGISTRO = ['preventivo', 'correctivo', 'novedad'];
 export const EventoModal = ({ isOpen, onClose, onConfirm, tipoInicial = 'preventivo', principal, aviso }) => {
@@ -618,13 +622,11 @@ export const EventoModal = ({ isOpen, onClose, onConfirm, tipoInicial = 'prevent
   }[tipo];
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!(descripcion.trim() || reporta.trim())} title="Registrar mantenimiento o novedad" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} sucio={!!(descripcion.trim() || reporta.trim())} title="Registrar mantenimiento o novedad" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <Segmentado label="Tipo de registro" valor={tipo} onChange={setTipo}
           opciones={TIPOS_REGISTRO.map(k => ({ value: k, label: TIPOS_EVENTO[k].label }))} />
-        {aviso !== undefined ? (
-          aviso && (tipo === 'preventivo' || tipo === 'correctivo') && <p className="text-xs text-brand-gray -mt-1">{aviso}</p>
-        ) : (tipo === 'preventivo' || tipo === 'correctivo') && (
+        {aviso ? <p className="text-xs text-brand-gray -mt-1">{aviso(tipo)}</p> : (tipo === 'preventivo' || tipo === 'correctivo') && (
           <p className="text-xs text-brand-gray -mt-1">
             {principal
               ? <>Queda también en el historial de <span className="font-medium text-brand-slate">{etiquetaEquipo(principal)}</span>{tipo !== 'preventivo' ? '.' : hayMasReciente(principal, fecha) ? '. Su próximo mantenimiento no cambia: ya tiene uno más reciente.' : ' y actualiza su próximo mantenimiento.'}</>
@@ -694,7 +696,7 @@ export const MantenimientoModal = ({ isOpen, onClose, onConfirm, equipo, ubicaci
   const eq = ver?.equipo;
   const muchos = ver?.varios?.length > 1 ? ver.varios : null;
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!nota.trim() || trabajos.length > 0} title={muchos ? `Registrar ${muchos.length} mantenimientos` : 'Registrar mantenimiento'} size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} sucio={!!nota.trim() || trabajos.length > 0} title={muchos ? `Registrar ${muchos.length} mantenimientos` : 'Registrar mantenimiento'} size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {muchos && (
           <ul aria-label="Equipos elegidos" className="max-h-36 overflow-y-auto rounded-xl border border-brand-border bg-brand-bg/60 divide-y divide-brand-border">
@@ -770,7 +772,7 @@ export const ArchivarPuestoModal = ({ isOpen, onClose, puesto, equipos = [], onC
     run(() => onConfirm(motivo), 'No se pudo archivar el puesto. Revisa tu conexión e inténtalo de nuevo.');
   };
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!motivo.trim()} title="Archivar puesto" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} sucio={!!motivo.trim()} title="Archivar puesto" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <p className="text-sm text-brand-ink">Se archiva <span className="font-semibold">“{p.nombre}”</span>: sale de la lista de puestos y queda en <b>Archivados</b>.</p>
         <ul className="text-sm text-brand-slate space-y-1.5 list-disc pl-5">
@@ -855,7 +857,7 @@ export const PasarPuestoModal = ({ isOpen, onClose, origen, equipos = [], puesto
   );
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!motivo.trim()} title="Pasar a otro puesto">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} sucio={!!motivo.trim()} title="Pasar a otro puesto">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="flex items-stretch gap-2">
           <TarjetaPuesto titulo="Sale de" puesto={or} tono="border-brand-border bg-white" />

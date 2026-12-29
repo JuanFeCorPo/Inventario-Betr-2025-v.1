@@ -5,11 +5,11 @@
 // ─────────────────────────────────────────────
 
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { ArrowLeft, Plus, Search, Loader2, Monitor, AlertTriangle, FileUp, ChevronRight, X, Archive } from 'lucide-react';
+import { ArrowLeft, Plus, Search, Loader2, Monitor, AlertTriangle, FileUp, ChevronRight, X, Archive, Minus } from 'lucide-react';
 import { EmptyState, Button } from '../components/ui';
 import { formatFecha } from '../utils/format';
 import {
-  CASILLAS, agruparPuestos, equiposDelPuesto, equiposPorCasilla, grupoDe, resumenPuesto, textoFaltan,
+  CASILLAS, agruparPuestos, componentesSinCodigo, equiposDelPuesto, equiposPorCasilla, grupoDe, incluidoEn, noAplicaCasilla, resumenPuesto, textoFalla, textoFaltan,
 } from '../utils/puestos';
 import useInventory from '../hooks/useInventory';
 import usePuestos from '../hooks/usePuestos';
@@ -24,16 +24,22 @@ import { yaImportado } from '../utils/importarHojas';
 import { TITULOS } from '../utils/rutas';
 
 
-// Tira de casillas: un ícono por casilla, lleno si tiene equipo, punteado si está vacía.
-const TiraCasillas = ({ equipos }) => {
+// Tira de casillas: un ícono por casilla, lleno si tiene equipo, punteado si está vacía, solo una raya si no aplica.
+const TiraCasillas = ({ puesto, equipos }) => {
   const por = equiposPorCasilla(equipos);
+  const { porCasilla: sinCodigo } = componentesSinCodigo(puesto.observaciones);
   return (
     <span className="flex items-center gap-1" aria-hidden="true">
       {CASILLAS.map(c => {
         const Icon = iconoCasilla(c.key, por[c.key]);
-        const lleno = por[c.key].length > 0;
+        const combo = incluidoEn(c.key, equipos);
+        const tiene = por[c.key].length ? por[c.key].map(e => e.numeroInventario || e.nombre) : sinCodigo[c.key].length ? sinCodigo[c.key] : combo ? [`incluido en ${combo.numeroInventario || combo.nombre}`] : [];
+        const lleno = tiene.length > 0;
+        if (!lleno && noAplicaCasilla(c.key, equipos, puesto)) {
+          return <span key={c.key} title={`${c.label}: no aplica`} className="w-6 h-6 flex items-center justify-center text-brand-gray"><Minus size={12} /></span>;
+        }
         return (
-          <span key={c.key} title={lleno ? `${c.label}: ${por[c.key].map(e => e.numeroInventario || e.nombre).join(', ')}` : `Sin ${c.label.toLowerCase()}`}
+          <span key={c.key} title={lleno ? `${c.label}: ${tiene.join(', ')}` : `Sin ${c.label.toLowerCase()}`}
             className={`w-6 h-6 flex items-center justify-center rounded-md ${lleno ? 'bg-brand-bg text-brand-ink' : 'border border-dashed border-brand-border text-brand-gray'}`}>
             <Icon size={13} />
           </span>
@@ -47,7 +53,7 @@ const FilaPuesto = ({ puesto, equipos, onOpen }) => {
   const r = resumenPuesto(puesto, equipos);
   const personas = (puesto.personas ?? []).map(p => p.nombre || p.correo).join(', ');
   const estado = r.conFalla > 0
-    ? { txt: `${r.conFalla} con falla`, cls: 'text-rose-700 font-semibold', icon: true }
+    ? { txt: textoFalla(r), cls: r.fuera ? 'text-rose-700 font-semibold' : 'text-amber-800 font-semibold', icon: true }
     // Mismo orden que resumenPuesto (y que Inicio): falla > falta algo > mantenimiento vencido
     : r.faltan.length ? { txt: textoFaltan(r.faltan), cls: 'text-amber-800' }
       : r.vencido ? { txt: 'Mant. vencido', cls: 'text-rose-700 font-medium' }
@@ -63,7 +69,7 @@ const FilaPuesto = ({ puesto, equipos, onOpen }) => {
           <span className="block text-xs text-brand-gray truncate">{personas || 'Sin persona asignada'}</span>
         </span>
         <span className="hidden lg:block font-mono text-xs text-brand-slate truncate">{r.principal?.numeroInventario ?? '—'}</span>
-        <span className="col-span-2 lg:col-span-1 row-start-2 lg:row-start-auto"><TiraCasillas equipos={equipos} /></span>
+        <span className="col-span-2 lg:col-span-1 row-start-2 lg:row-start-auto"><TiraCasillas puesto={puesto} equipos={equipos} /></span>
         <span className={`row-start-1 col-start-2 lg:row-start-auto lg:col-start-auto text-xs text-right lg:text-left flex items-center justify-end lg:justify-start gap-1 ${estado.cls}`}>
           {estado.icon && <AlertTriangle size={12} aria-hidden="true" />}<span className="truncate">{estado.txt}</span>
         </span>
@@ -97,6 +103,8 @@ const FilaArchivado = ({ puesto, equipos, onOpen }) => {
   );
 };
 
+const vistaDe = (ver) => (['pendientes', 'archivados'].includes(ver) ? ver : 'todos');
+
 // La hoja abierta, la vista y la búsqueda están en la dirección (ver hooks/useNavegacion).
 const PuestosScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAtras }) => {
   const isAdmin = user.role === 'Administrador';
@@ -106,8 +114,14 @@ const PuestosScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAtras 
   const [term, setTerm] = useState(nav.params.q ?? '');
   const buscarRef = useRef(null);
   // 'todos' | 'pendientes' | 'archivados'
-  const [vista, setVista] = useState(['pendientes', 'archivados'].includes(nav.params.ver) ? nav.params.ver : 'todos');
+  const [vista, setVista] = useState(() => vistaDe(nav.params.ver));
   const soloPendientes = vista === 'pendientes';
+  // Atrás, o llegar desde otro lado, trae su propia vista y búsqueda: las de antes no quedan puestas
+  useEffect(() => {
+    setTerm(nav.params.q ?? '');
+    setVista(vistaDe(nav.params.ver));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- una vez por navegación
+  }, [nav.n]);
   const [nuevoOpen, setNuevoOpen] = useState(false);
   const [importarOpen, setImportarOpen] = useState(false);
   const { show: showToast } = useToast();
@@ -273,6 +287,9 @@ const PuestosScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAtras 
                   </div>
                 </div>
 
+                {soloPendientes && (
+                  <p className="-mt-2 mb-4 text-xs text-brand-slate">Pendiente: tiene un equipo con falla o en mantenimiento, le falta CPU, monitor, teclado o mouse, o su mantenimiento venció.</p>
+                )}
                 {vista === 'archivados' && (
                   archivadosFiltrados.length === 0 ? (
                     <div className="bg-white border border-brand-border rounded-2xl">

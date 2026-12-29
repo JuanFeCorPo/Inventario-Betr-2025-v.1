@@ -6,13 +6,14 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  collection, doc, getDocs, query, Timestamp, writeBatch, deleteField,
+  collection, collectionGroup, doc, getDocs, query, Timestamp, where, writeBatch, deleteField,
 } from 'firebase/firestore';
 import { escuchar } from './useConexion';
 import { PUESTOS_PATH, EQUIPOS_PATH } from '../config/firebase';
 import { CATEGORIAS_CON_MANTENIMIENTO, ENCARGADO_SIN_PUESTO } from '../config/constants';
-import { esElMismo, ultimoTrasAnular } from '../utils/historial';
-import { etiquetaEquipo, limpiarPersonas, casillaDe, recientesPrimero, moverPersonas, nombresPersonas, archivadosRecientesPrimero } from '../utils/puestos';
+import { esElMismo, faltantesEnPuestos, ultimoTrasAnular } from '../utils/historial';
+import { vaEnCronograma } from '../utils/maintenance';
+import { etiquetaCasilla, etiquetaEquipo, limpiarPersonas, casillaDe, recientesPrimero, moverPersonas, nombresPersonas, archivadosRecientesPrimero, saleAlQuedar } from '../utils/puestos';
 
 const HISTORIAL = 'historial';
 
@@ -20,6 +21,12 @@ const HISTORIAL = 'historial';
 const fechaATimestamp = (fecha) => {
   const [y, m, d] = fecha.split('-').map(Number);
   return Timestamp.fromDate(new Date(y, m - 1, d, 12));
+};
+
+// En la hoja del puesto, un registro de otro equipo que no es el computador dice de cuál es.
+const enLaHojaDelPuesto = (equipo, descripcion) => {
+  const d = String(descripcion ?? '').trim();
+  return equipo && casillaDe(equipo) !== 'principal' ? `${etiquetaEquipo(equipo)}: ${d}` : d;
 };
 
 const usePuestos = (db, user) => {
@@ -64,8 +71,9 @@ const usePuestos = (db, user) => {
   // borra: queda la nota "Se deshizo…").
   const CAMPOS_REVERSIBLES = ['puestoId', 'personaEncargada', 'estado', 'estadoDesde', 'condicion', 'casilla', 'sinMantenimiento', 'sinMantenimientoPorArchivo'];
   const foto = (e) => ({ id: e.id, ...Object.fromEntries(CAMPOS_REVERSIBLES.map(k => [k, e[k]])) });
-  const conDeshacer = (fotos, refs, que) => async () => {
+  const conDeshacer = (fotos, refs, que, marca = null) => async () => {
     const batch = writeBatch(db);
+    if (marca) batch.update(marca.ref, { [marca.campo]: marca.valor });
     for (const { id, ...antes } of fotos) {
       batch.update(doc(db, EQUIPOS_PATH, id), Object.fromEntries(Object.entries(antes).map(([k, v]) => [k, v === undefined ? deleteField() : v])));
       equipoLog(batch, id, `Se deshizo: ${que}`);
@@ -104,6 +112,31 @@ const usePuestos = (db, user) => {
     return puestoId;
   };
 
+  // ── Una casilla que el puesto no necesita (ver noAplicaCasilla) ──
+  // `equipoId` = el computador para el que no aplica; null la vuelve a pedir.
+  const marcarNoAplica = async (puesto, casilla, equipoId) => {
+    const ref = doc(db, PUESTOS_PATH, puesto.id);
+    const campo = `noAplica.${casilla}`;
+    const batch = writeBatch(db);
+    batch.update(ref, { [campo]: equipoId ?? deleteField() });
+    const nota = puestoLog(batch, puesto.id, { tipo: 'nota', descripcion: `${etiquetaCasilla(casilla)}: ${equipoId ? 'no aplica' : 'vuelve a aplicar'} en este puesto.` });
+    await batch.commit();
+    return async () => {
+      const b = writeBatch(db);
+      b.update(ref, { [campo]: puesto.noAplica?.[casilla] ?? deleteField() });
+      b.delete(nota);
+      await b.commit();
+    };
+  };
+  // Si llega un equipo a una casilla que "no aplicaba", la marca se quita: si después sale, el puesto lo vuelve a pedir.
+  const quitarNoAplica = (batch, puesto, casilla) => {
+    const valor = puesto.noAplica?.[casilla];
+    if (!valor) return null;
+    const marca = { ref: doc(db, PUESTOS_PATH, puesto.id), campo: `noAplica.${casilla}`, valor };
+    batch.update(marca.ref, { [marca.campo]: deleteField() });
+    return marca;
+  };
+
   // Archivar un puesto apaga el mantenimiento de su computador. Al salir de ahí, por cualquier camino, lo vuelve a pedir.
   const vuelveAMantenimiento = (e) => (e.sinMantenimientoPorArchivo ? { sinMantenimiento: deleteField(), sinMantenimientoPorArchivo: deleteField() } : {});
 
@@ -135,21 +168,31 @@ const usePuestos = (db, user) => {
     equipoLog(batch, equipo.id, `Asignado al puesto "${puesto.nombre}".${origen ? `\nVenía de "${origen.nombre}".` : ''}`);
     const refs = [puestoLog(batch, puesto.id, { tipo: 'cambio', equipoId: equipo.id, descripcion: `Se agrega ${etiquetaEquipo(equipo)}.` })];
     if (origen) refs.push(puestoLog(batch, origen.id, { tipo: 'cambio', equipoId: equipo.id, ...retiradoDe(equipo), descripcion: `Sale ${etiquetaEquipo(equipo)}: pasa a "${puesto.nombre}".` }));
+    const marca = quitarNoAplica(batch, puesto, casilla ?? casillaDe(equipo));
     await batch.commit();
-    return conDeshacer([foto(equipo)], refs, `agregar ${etiquetaEquipo(equipo)} a "${puesto.nombre}".`);
+    return conDeshacer([foto(equipo)], refs, `agregar ${etiquetaEquipo(equipo)} a "${puesto.nombre}".`, marca);
   };
 
   // ── Asignar varios equipos a un puesto ───────
   // `lista`: [{ item, puesto }] (puesto = donde está ahora, o null). Cada uno va a su casilla.
   const asignarVarios = async (destino, lista) => {
-    const refs = [];
+    const refs = []; const marcas = [];
     await enLotes(lista, (batch, { item, puesto: origen }) => {
       batch.update(doc(db, EQUIPOS_PATH, item.id), entrarAlPuesto(item, destino, casillaDe(item)));
+      const marca = quitarNoAplica(batch, destino, casillaDe(item));
+      if (marca) marcas.push(marca);
       equipoLog(batch, item.id, `Asignado al puesto "${destino.nombre}".${origen ? `\nVenía de "${origen.nombre}".` : ''}`);
       refs.push(puestoLog(batch, destino.id, { tipo: 'cambio', equipoId: item.id, descripcion: `Se agrega ${etiquetaEquipo(item)}.` }));
       if (origen) refs.push(puestoLog(batch, origen.id, { tipo: 'cambio', equipoId: item.id, ...retiradoDe(item), descripcion: `Sale ${etiquetaEquipo(item)}: pasa a "${destino.nombre}".` }));
     });
-    return deshacerLote(lista.map(x => foto(x.item)), refs, `asignar a "${destino.nombre}".`);
+    const deshacer = deshacerLote(lista.map(x => foto(x.item)), refs, `asignar a "${destino.nombre}".`);
+    return async () => {
+      await deshacer();
+      if (!marcas.length) return;
+      const batch = writeBatch(db);
+      marcas.forEach(m => batch.update(m.ref, { [m.campo]: m.valor }));
+      await batch.commit();
+    };
   };
 
   // ── Quitar un equipo del puesto ──────────────
@@ -193,20 +236,24 @@ const usePuestos = (db, user) => {
   };
 
   // ── Cambiar el estado de varios equipos a la vez ──
-  // Queda en la trazabilidad de cada uno, igual que al editarlo. No los saca de su puesto.
-  const cambiarEstado = async (items, estado, motivo = '') => {
-    const lista = items.filter(e => e.estado !== estado);
+  // Queda en la trazabilidad de cada uno, igual que al editarlo. `lista`: [{ item, puesto }].
+  // Disponible es "libre en stock": quien está en un puesto en uso sale de él y queda anotado en la hoja.
+  const cambiarEstado = async (lista, estado, motivo = '') => {
+    const refs = [];
     const motivoTxt = motivo.trim() ? `\nMotivo del cambio de estado: ${motivo.trim()}` : '';
-    await enLotes(lista, (batch, e) => {
+    await enLotes(lista, (batch, { item: e, puesto }) => {
       const vuelve = e.estado === 'De Baja';
+      const sale = saleAlQuedar(estado, puesto);
       batch.update(doc(db, EQUIPOS_PATH, e.id), {
+        ...(sale ? salirDelPuesto(e, estado) : {}),
         estado, estadoDesde: now(),
         ...(estado === 'En Uso' && e.condicion === 'Nuevo' ? { condicion: 'Usado' } : {}),
         ...(vuelve ? { fecha_baja: deleteField(), motivo_baja: deleteField() } : {}),
       });
-      equipoLog(batch, e.id, `${vuelve ? 'Equipo reactivado tras una baja.' : 'Equipo modificado.'}${motivoTxt}`, { changes: [{ field: 'estado', from: e.estado ?? '', to: estado }] });
+      equipoLog(batch, e.id, `${vuelve ? 'Equipo reactivado tras una baja.' : sale ? `Retirado del puesto "${puesto.nombre}".` : 'Equipo modificado.'}${motivoTxt}`, { changes: [{ field: 'estado', from: e.estado ?? '', to: estado }] });
+      if (sale) refs.push(puestoLog(batch, puesto.id, { tipo: 'cambio', equipoId: e.id, ...retiradoDe(e), descripcion: `Se retira ${etiquetaEquipo(e)} (queda ${estado}).${motivo.trim() ? `\nMotivo: ${motivo.trim()}` : ''}` }));
     });
-    return deshacerLote(lista.map(fotoBaja), [], `cambiar el estado a ${estado}.`);
+    return deshacerLote(lista.map(x => fotoBaja(x.item)), refs, `cambiar el estado a ${estado}.`);
   };
 
   // Los que salieron de un puesto archivado antes de que eso les devolviera el mantenimiento (ver olvidadosPorArchivo)
@@ -248,8 +295,9 @@ const usePuestos = (db, user) => {
       puestoLog(batch, origen.id, { tipo: 'cambio', equipoId: equipo.id, ...retiradoDe(equipo), descripcion: `Sale ${etiquetaEquipo(equipo)}: pasa a "${destino.nombre}".${motivoTxt}` }),
       puestoLog(batch, destino.id, { tipo: 'cambio', equipoId: equipo.id, descripcion: `Llega ${etiquetaEquipo(equipo)} desde "${origen.nombre}".${motivoTxt}` }),
     ];
+    const marca = quitarNoAplica(batch, destino, casillaDe(equipo));
     await batch.commit();
-    return conDeshacer([foto(equipo)], refs, `trasladar ${etiquetaEquipo(equipo)} a "${destino.nombre}".`);
+    return conDeshacer([foto(equipo)], refs, `trasladar ${etiquetaEquipo(equipo)} a "${destino.nombre}".`, marca);
   };
 
   // ── Mantenimiento, novedad o nota ────────────
@@ -267,13 +315,15 @@ const usePuestos = (db, user) => {
     }
   };
   const moverUltimo = (batch, item, fechaTs) => {
-    if (fechaTs.toMillis() <= (item.ultimoMantenimiento?.toMillis?.() ?? 0)) return [];
+    if (!vaEnCronograma(item) || fechaTs.toMillis() <= (item.ultimoMantenimiento?.toMillis?.() ?? 0)) return [];
     batch.update(doc(db, EQUIPOS_PATH, item.id), { ultimoMantenimiento: fechaTs });
     return [{ id: item.id, antes: item.ultimoMantenimiento }];
   };
   const conAntes = (item) => (item.ultimoMantenimiento ? { ultimoAntes: item.ultimoMantenimiento } : {});
 
-  const registrarEvento = async (puesto, { tipo, fecha, descripcion, reporta }, principal = null) => {
+  // `principal`: el equipo del registro. `desdeEquipo`: se registró en la ficha de ese equipo, así que
+  // queda también en ella aunque sea una novedad, y la hoja del puesto dice de cuál es si no es el computador.
+  const registrarEvento = async (puesto, { tipo, fecha, descripcion, reporta }, principal = null, { desdeEquipo = false } = {}) => {
     const batch = writeBatch(db);
     const fechaTs = fechaATimestamp(fecha);
     const refPuesto = doc(collection(db, PUESTOS_PATH, puesto.id, HISTORIAL));
@@ -281,21 +331,54 @@ const usePuestos = (db, user) => {
     const refs = [refPuesto];
     let movidos = [];
     batch.set(refPuesto, {
-      responsable: user.nombre || user.email, tipo, fecha: fechaTs, descripcion: descripcion.trim(), registroId,
+      responsable: user.nombre || user.email, tipo, fecha: fechaTs, descripcion: desdeEquipo ? enLaHojaDelPuesto(principal, descripcion) : descripcion.trim(), registroId,
       ...(reporta?.trim() ? { reporta: reporta.trim() } : {}),
-      ...(principal && (tipo === 'preventivo' || tipo === 'correctivo') ? { equipoId: principal.id } : {}),
+      ...(principal && (desdeEquipo || tipo === 'preventivo' || tipo === 'correctivo') ? { equipoId: principal.id } : {}),
       timestamp: now(), user: user.email,
     });
     // En el equipo también queda con campos, para su hoja de vida (F-MAN-03)
-    const estructurado = { tipo, fecha: fechaTs, descripcion: descripcion.trim(), responsable: user.nombre || user.email, registroId, puestoId: puesto.id };
+    const estructurado = { tipo, fecha: fechaTs, descripcion: descripcion.trim(), responsable: user.nombre || user.email, registroId, puestoId: puesto.id, ...(reporta?.trim() ? { reporta: reporta.trim() } : {}) };
     if (principal && tipo === 'preventivo') {
       movidos = moverUltimo(batch, principal, fechaTs);
       refs.push(equipoLog(batch, principal.id, `Mantenimiento preventivo realizado (puesto "${puesto.nombre}").\n${descripcion.trim()}`, { ...estructurado, ...conAntes(principal) }));
     } else if (principal && tipo === 'correctivo') {
       refs.push(equipoLog(batch, principal.id, `Mantenimiento correctivo (puesto "${puesto.nombre}").\n${descripcion.trim()}`, estructurado));
+    } else if (principal && desdeEquipo) {
+      refs.push(equipoLog(batch, principal.id, `Novedad (puesto "${puesto.nombre}").\n${descripcion.trim()}`, estructurado));
     }
     await batch.commit();
     return deshacerRegistros(refs, movidos);
+  };
+
+  // ── Completar las hojas de los puestos ───────
+  // Los registros hechos desde la ficha de un equipo antes de que quedaran también en la hoja de su puesto.
+  const buscarFaltantes = async (items) => {
+    const deEquipos = new Map(); const dePuestos = new Map(todos.filter(p => !p.eliminado).map(p => [p.id, []]));
+    const snap = await getDocs(query(collectionGroup(db, HISTORIAL), where('timestamp', '>=', Timestamp.fromMillis(0))));
+    snap.docs.forEach(d => {
+      const duenio = d.ref.parent.parent;
+      const mapa = duenio.parent.id === 'puestos' ? dePuestos : deEquipos;
+      if (mapa === dePuestos && !mapa.has(duenio.id)) return;
+      mapa.set(duenio.id, [...(mapa.get(duenio.id) ?? []), { id: d.id, ...d.data() }]);
+    });
+    const porItem = new Map(items.map(i => [i.id, i]));
+    const porPuesto = new Map(todos.map(p => [p.id, p]));
+    return faltantesEnPuestos(items, deEquipos, dePuestos).map(f => ({ registro: f.registro, equipo: porItem.get(f.equipoId), puesto: porPuesto.get(f.puestoId) }));
+  };
+  const completarHojas = async (lista) => {
+    const refs = [];
+    await enLotes(lista, (batch, { registro: h, equipo, puesto }) => {
+      const registroId = h.registroId ?? h.id;
+      refs.push([puestoLog(batch, puesto.id, {
+        tipo: h.tipo, fecha: h.fecha ?? h.timestamp, descripcion: enLaHojaDelPuesto(equipo, h.descripcion), equipoId: equipo.id, registroId,
+        responsable: h.responsable || h.user || '', ...(h.reporta ? { reporta: h.reporta } : {}),
+      }), doc(db, EQUIPOS_PATH, equipo.id, HISTORIAL, h.id), h]);
+      batch.update(doc(db, EQUIPOS_PATH, equipo.id, HISTORIAL, h.id), { registroId, puestoId: puesto.id });
+    });
+    return () => enLotes(refs, (batch, [enPuesto, enEquipo, h]) => {
+      batch.delete(enPuesto);
+      batch.update(enEquipo, { registroId: h.registroId ?? deleteField(), puestoId: deleteField() });
+    });
   };
 
   // ── Mantenimiento preventivo de varios equipos a la vez ──
@@ -448,7 +531,7 @@ const usePuestos = (db, user) => {
   // Archivar NO borra nada: el puesto sale de la lista y queda en "Archivados" con su hoja de
   // vida completa, y sus equipos se quedan dentro de ella (Disponibles, sin pedir mantenimiento).
   // Así, cuando el portátil se vuelve a usar, "Volver a usar" trae la misma hoja con su historial.
-  const FOTO_PUESTO = ['archivado', 'archivadoAt', 'archivadoPor', 'archivadoMotivo', 'archivadoPersonas', 'personas', 'correos'];
+  const FOTO_PUESTO = ['noAplica', 'archivado', 'archivadoAt', 'archivadoPor', 'archivadoMotivo', 'archivadoPersonas', 'personas', 'correos'];
   const fotoPuesto = (p) => ({ id: p.id, ...Object.fromEntries(FOTO_PUESTO.map(k => [k, p[k]])) });
   const restaurar = (batch, ref, antes) =>
     batch.update(ref, Object.fromEntries(Object.entries(antes).map(([k, v]) => [k, v === undefined ? deleteField() : v])));
@@ -512,6 +595,7 @@ const usePuestos = (db, user) => {
     const refs = [];
     for (const e of equipos) {
       batch.update(doc(db, EQUIPOS_PATH, e.id), entrarAlPuesto(e, destino, casillaDe(e)));
+      quitarNoAplica(batch, destino, casillaDe(e));
       equipoLog(batch, e.id, `Trasladado de "${origen.nombre}" a "${destino.nombre}".${motivoTxt}`);
       refs.push(puestoLog(batch, origen.id, { tipo: 'cambio', equipoId: e.id, ...retiradoDe(e), descripcion: `Sale ${etiquetaEquipo(e)}: pasa a "${destino.nombre}".${motivoTxt}` }));
       refs.push(puestoLog(batch, destino.id, { tipo: 'cambio', equipoId: e.id, descripcion: `Llega ${etiquetaEquipo(e)} desde "${origen.nombre}".${motivoTxt}` }));
@@ -535,7 +619,7 @@ const usePuestos = (db, user) => {
     });
   };
 
-  return { puestos, archivados, eliminados, hayImportados, incluirEnMantenimiento, loading, archivarPuesto, reactivarPuesto, pasarAOtroPuesto, eliminarPuesto, savePuesto, asignarEquipo, asignarVarios, darDeBaja, cambiarEstado, retirarEquipo, reemplazarEquipo, trasladarEquipo, registrarEvento, registrarPreventivos, anularRegistro, importarHojas };
+  return { puestos, archivados, eliminados, hayImportados, incluirEnMantenimiento, loading, archivarPuesto, reactivarPuesto, pasarAOtroPuesto, eliminarPuesto, savePuesto, marcarNoAplica, buscarFaltantes, completarHojas, asignarEquipo, asignarVarios, darDeBaja, cambiarEstado, retirarEquipo, reemplazarEquipo, trasladarEquipo, registrarEvento, registrarPreventivos, anularRegistro, importarHojas };
 };
 
 // Historial en vivo de un puesto, más reciente primero.

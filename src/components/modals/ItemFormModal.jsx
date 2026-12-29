@@ -6,7 +6,7 @@ import { fieldClass } from '../ui/fieldClasses';
 import { CATEGORIAS, ESTADOS, CONDICIONES, FRECUENCIA_MANTENIMIENTO_MESES_DEFAULT, CATEGORIAS_CON_ESPECIFICACIONES, CAMPOS_ESPECIFICACIONES, CATEGORIAS_CON_CARGADOR } from '../../config/constants';
 import { findDuplicateConflicts } from '../../utils/duplicates';
 import { hoyLocal, fechaDeISO, isoDeTimestamp } from '../../utils/format';
-import { agruparPuestos } from '../../utils/puestos';
+import { agruparPuestos, saleAlQuedar } from '../../utils/puestos';
 import { vaEnCronograma } from '../../utils/maintenance';
 import { soloCambios } from '../../utils/historial';
 import { DuplicateWarningModal } from './OtherModals';
@@ -86,6 +86,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puest
     if (errors[name]) setErrors(prev => ({ ...prev, [name]: '' }));
   };
   const estadoChanged = currentItem && item.estado !== currentItem.estado;
+  const saleDelPuesto = estadoChanged && saleAlQuedar(item.estado, puesto);
   const reactivando = currentItem?.estado === 'De Baja' && item.estado !== 'De Baja';
   // Un equipo dado de baja se edita mostrando su estado real ("De Baja"), no el primero de la lista.
   const estadoOptions = currentItem?.estado === 'De Baja' ? ['De Baja', ...ESTADOS] : ESTADOS;
@@ -148,7 +149,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puest
 
   return (
     <>
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={saving && !error} sucio={isDirty && !saving} title={currentItem ? 'Modificar equipo' : 'Añadir equipo'}>
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={saving && !error} enCola={saving && !!error} sucio={isDirty} title={currentItem ? 'Modificar equipo' : 'Añadir equipo'}>
       <form ref={formRef} onSubmit={handleSave} noValidate>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
@@ -189,10 +190,18 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puest
               </SelectField>
             </Field>
           )}
-          <Field label="Estado" hint={reactivando ? 'Al cambiar el estado, el equipo vuelve al inventario activo.' : undefined}>
+          <Field label="Estado" hint={reactivando ? 'Al cambiar el estado, el equipo vuelve al inventario activo.'
+            : saleDelPuesto ? <span role="status" className="text-amber-900">Al guardar <b className="font-semibold">sale de {puesto.nombre}</b> y queda anotado en su hoja de vida. Si sigue ahí, elige otro estado.</span> : undefined}>
             <SelectField name="estado" value={item.estado??'Disponible'} onChange={handleChange} className={f}>
               {estadoOptions.map(e => <option key={e} value={e}>{e}</option>)}
             </SelectField>
+            {!estadoChanged && currentItem?.estado === 'Disponible' && puesto && !puesto.archivado && (
+              <span className="mt-1.5 flex items-center gap-x-2 flex-wrap text-xs text-amber-900">
+                Está en un puesto, pero dice Disponible.
+                <button type="button" onClick={(e) => { e.preventDefault(); setItem(prev => ({ ...prev, estado: 'En Uso' })); }}
+                  className="py-1 min-h-11 raton:min-h-0 font-semibold text-brand-ember underline underline-offset-2">Pasar a En Uso</button>
+              </span>
+            )}
           </Field>
           <Field label="Condición">
             <SelectField name="condicion" value={item.condicion??'Nuevo'} onChange={handleChange} className={f}>
@@ -302,7 +311,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puest
           )}
           <Button variant="primary" type="submit" disabled={saving} onClick={() => { otroMas.current = false; }} className="flex items-center gap-2">
             {saving && <Spinner size="sm" tone="dark" />}
-            {saving ? 'Guardando…' : 'Guardar'}
+            {saving ? 'Guardando…' : saleDelPuesto ? 'Guardar y retirar del puesto' : 'Guardar'}
           </Button>
         </FormActions>
       </form>

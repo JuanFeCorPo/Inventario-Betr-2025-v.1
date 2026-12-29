@@ -4,7 +4,7 @@
 
 import { useState, useMemo, useEffect } from 'react';
 import { PlugZap, AlertTriangle } from 'lucide-react';
-import { Modal, Button, FormActions } from '../ui';
+import { Modal, Button, BotonCancelar, FormActions } from '../ui';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { proponerCargadores } from '../../utils/cargadores';
 
@@ -32,7 +32,7 @@ const CargadoresModal = ({ isOpen, onClose, items, onConfirm }) => {
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} title="Completar cargadores">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} title="Completar cargadores">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         {propuestas.length === 0 ? (
           <div className="flex items-start gap-3 p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-100">
@@ -76,7 +76,7 @@ const CargadoresModal = ({ isOpen, onClose, items, onConfirm }) => {
         )}
 
         <FormActions error={error}>
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>{propuestas.length === 0 ? 'Cerrar' : 'Cancelar'}</Button>
+          <BotonCancelar disabled={busy}>{propuestas.length === 0 ? 'Cerrar' : 'Cancelar'}</BotonCancelar>
           {propuestas.length > 0 && (
             <Button variant="primary" type="submit" disabled={busy || elegidos.length === 0}>
               {busy ? 'Guardando…' : `Guardar ${elegidos.length} cargador${elegidos.length === 1 ? '' : 'es'}`}

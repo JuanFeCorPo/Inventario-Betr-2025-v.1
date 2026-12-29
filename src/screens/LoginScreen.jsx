@@ -188,7 +188,7 @@ const LoginScreen = ({ onLogin, onGoogleLogin, onResetPassword, accessError, not
 
           {/* Acceso de T.I. (correo y contraseña): plegado para no competir con Google */}
           <div className="mt-6 pt-2 border-t border-brand-border">
-            <button type="button" onClick={() => abrirTi(!tiOpen)} aria-expanded={tiOpen} aria-controls="acceso-ti"
+            <button type="button" onClick={() => abrirTi(!tiOpen)} aria-expanded={tiOpen} aria-controls={tiOpen ? 'acceso-ti' : undefined}
               className="w-full flex items-center justify-between gap-2 min-h-11 py-2.5 text-left text-sm text-brand-slate hover:text-brand-ink transition-colors rounded-lg">
               <span>¿Eres de T.I.? <span className="font-medium text-brand-ink">Entrar con correo y contraseña</span></span>
               <ChevronDown size={16} aria-hidden="true" className={`flex-shrink-0 transition-transform duration-200 ${tiOpen ? 'rotate-180' : ''}`} />

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   equiposDelPuesto, equipoPrincipal, ordenarPuestos, buscarEquiposAsignables,
-  etiquetaEquipo, limpiarPersonas, correoValido, ubicacionEquipo, EN_STOCK, recientesPrimero, moverPersonas, nombresPersonas, archivadosRecientesPrimero,
+  etiquetaEquipo, limpiarPersonas, correoValido, ubicacionEquipo, EN_STOCK, recientesPrimero, moverPersonas, nombresPersonas, archivadosRecientesPrimero, componentesSinCodigo, incluidoEn, esTodoEnUno, textoFalla, saleAlQuedar, mismoNombre,
 } from './puestos';
 
 const eq = (id, categoria, extra = {}) => ({ id, categoria, nombre: `${categoria} ${id}`, numeroInventario: `BM-INV-${id}`, estado: 'En Uso', ...extra });
@@ -73,7 +73,7 @@ describe('utilidades', () => {
   });
 });
 
-import { casillaDe, equiposPorCasilla, casillasVacias, grupoDe, agruparPuestos, candidatosParaCasilla } from './puestos';
+import { casillaDe, equiposPorCasilla, casillasVacias, noAplicaCasilla, resumenPuesto, grupoDe, agruparPuestos, candidatosParaCasilla } from './puestos';
 
 describe('casillas F-MAN-02', () => {
   it('ubica cada equipo por categoría y nombre', () => {
@@ -98,6 +98,24 @@ describe('casillas F-MAN-02', () => {
     // Con portátil no le faltan monitor, teclado ni mouse
     expect(casillasVacias([{ categoria: 'Laptops' }])).toEqual([]);
     expect(casillasVacias([{ categoria: 'Monitores' }])).toEqual(['principal']);
+  });
+  it('un todo en uno no necesita monitor', () => {
+    const resto = [{ categoria: 'Periféricos', nombre: 'Teclado' }, { categoria: 'Periféricos', nombre: 'Mouse' }];
+    for (const nombre of ['All in One HP', 'Computador ALL-IN-ONE Lenovo', 'AIO Dell', 'PC todo en uno']) {
+      expect(casillasVacias([{ id: 'a', categoria: 'CPU', nombre }, ...resto])).toEqual([]);
+    }
+    expect(casillasVacias([{ id: 'a', categoria: 'CPU', nombre: 'HP', modelo: 'EliteOne AIO' }])).toEqual(['teclado', 'mouse']);
+    // Si además hay una torre, el monitor sí hace falta
+    expect(casillasVacias([{ categoria: 'CPU', nombre: 'AIO' }, { categoria: 'CPU', nombre: 'CPU Dell' }, ...resto])).toEqual(['monitor']);
+    expect(casillasVacias([{ categoria: 'CPU', nombre: 'CPU Xiaomi' }, ...resto])).toEqual(['monitor']);
+  });
+  it('marcada a mano, vale mientras siga ese computador', () => {
+    const resto = [{ categoria: 'Periféricos', nombre: 'Teclado' }, { categoria: 'Periféricos', nombre: 'Mouse' }];
+    const puesto = { nombre: 'Coor. Contable', noAplica: { monitor: 'pc1' } };
+    const con = [{ id: 'pc1', categoria: 'CPU', nombre: 'HP 24', ultimoMantenimiento: { toDate: () => new Date() } }, ...resto];
+    expect(resumenPuesto(puesto, con)).toMatchObject({ faltan: [], pendiente: false });
+    expect(noAplicaCasilla('monitor', con, puesto)).toBe('manual');
+    expect(resumenPuesto(puesto, [{ id: 'pc2', categoria: 'CPU', nombre: 'CPU Dell' }, ...resto]).faltan).toEqual(['monitor']);
   });
 });
 
@@ -198,5 +216,50 @@ describe('archivadosRecientesPrimero', () => {
   it('ordena por fecha de archivo, el último primero', () => {
     const out = archivadosRecientesPrimero([{ id: 'a', archivadoAt: t(1) }, { id: 'c' }, { id: 'b', archivadoAt: t(5) }]);
     expect(out.map(p => p.id)).toEqual(['b', 'a', 'c']);
+  });
+});
+
+describe('casillas llenas sin equipo propio', () => {
+  const cpu = eq('1', 'CPU');
+  const mon = eq('2', 'Monitores');
+  it('lo escrito en Observaciones cuenta como lleno', () => {
+    const { porCasilla, notas } = componentesSinCodigo('Monitor: Samsung 24\nAudífonos: SN 24 - Smith\nCerca de la ventana');
+    expect(porCasilla.monitor).toEqual(['Samsung 24']);
+    expect(porCasilla.audifonos).toEqual(['SN 24 - Smith']);
+    expect(notas).toBe('Cerca de la ventana');
+    expect(casillasVacias([cpu], { observaciones: 'monitor: Samsung 24' })).not.toContain('monitor');
+    expect(casillasVacias([cpu], {})).toContain('monitor');
+  });
+  it('un combo de teclado y mouse llena las dos casillas', () => {
+    for (const nombre of ['Combo Logitech MK220', 'Teclado y mouse Logitech', 'Mouse + teclado inalámbrico']) {
+      const combo = eq('3', 'Periféricos', { nombre, casilla: 'teclado' });
+      expect(incluidoEn('mouse', [cpu, mon, combo])).toBe(combo);
+      expect(casillasVacias([cpu, mon, combo], {})).toEqual([]);
+    }
+    expect(incluidoEn('mouse', [eq('4', 'Periféricos', { nombre: 'Teclado K120', casilla: 'teclado' })])).toBeNull();
+    expect(incluidoEn('monitor', [mon])).toBeNull();
+  });
+  it('reconoce los todo en uno por su nombre, no los Tiny-in-One', () => {
+    for (const nombre of ['iMac 24', 'HP ProOne 400', 'HP Pro One', 'Lenovo AllInOne', 'All-in-One HP', 'Dell AIO']) expect(esTodoEnUno({ nombre })).toBe(true);
+    for (const nombre of ['Lenovo Tiny-in-One 24', 'Mac mini', 'Dell OptiPlex']) expect(esTodoEnUno({ nombre })).toBe(false);
+  });
+});
+
+describe('estado de un equipo en un puesto', () => {
+  it('en mantenimiento no se cuenta como falla', () => {
+    expect(textoFalla(resumenPuesto({}, [eq('1', 'CPU', { estado: 'En Mantenimiento' })]))).toBe('1 en mantenimiento');
+    expect(textoFalla(resumenPuesto({}, [eq('1', 'CPU', { estado: 'En Mantenimiento' }), eq('2', 'Monitores', { estado: 'Fuera de Servicio' })]))).toBe('1 con falla');
+  });
+  it('Disponible lo saca de un puesto en uso, no de uno archivado', () => {
+    expect(saleAlQuedar('Disponible', { id: 'p1' })).toBe(true);
+    expect(saleAlQuedar('Disponible', { id: 'p1', archivado: true })).toBe(false);
+    expect(saleAlQuedar('En Mantenimiento', { id: 'p1' })).toBe(false);
+    expect(saleAlQuedar('Disponible', null)).toBe(false);
+  });
+  it('encuentra otro puesto con el mismo nombre', () => {
+    const ps = [{ id: 'a', nombre: 'Diseño #2' }];
+    expect(mismoNombre(ps, ' diseno  #2 ').id).toBe('a');
+    expect(mismoNombre(ps, 'Diseño #2', 'a')).toBeNull();
+    expect(mismoNombre(ps, '')).toBeNull();
   });
 });

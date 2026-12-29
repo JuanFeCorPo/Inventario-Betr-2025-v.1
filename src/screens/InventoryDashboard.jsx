@@ -26,6 +26,8 @@ import { exportInventory, normalize } from '../utils/excel';
 import EquipmentAgeChart from '../components/EquipmentAgeChart';
 import HoyBand from '../components/inicio/HoyBand';
 import CategoryMosaic from '../components/CategoryMosaic';
+import CompletarHojasModal from '../components/modals/CompletarHojasModal';
+import { saleAlQuedar } from '../utils/puestos';
 import DataActions from '../components/DataActions';
 import { CATEGORY_ICONS } from '../config/categoryIcons';
 
@@ -167,7 +169,7 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
   const isAdmin = user.role === 'Administrador';
   const anade = puedeAnadir(user.role);
   const { items, loading, saveItem, deleteItem, restoreItem, importItems, addNote, registrarEvento, completarCargadores } = useInventory(db, user);
-  const { puestos, archivados, eliminados, loading: cargandoPuestos, trasladarEquipo, asignarEquipo, asignarVarios, darDeBaja, cambiarEstado, anularRegistro } = usePuestos(db, user);
+  const { puestos, archivados, eliminados, loading: cargandoPuestos, trasladarEquipo, asignarEquipo, asignarVarios, darDeBaja, cambiarEstado, retirarEquipo, anularRegistro, registrarEvento: registrarEnPuesto, buscarFaltantes, completarHojas } = usePuestos(db, user);
   const { show: showToast } = useToast();
   const searchRef = useRef(null);
   const inventarioRef = useRef(null);
@@ -177,6 +179,7 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
   const [modal,          setModal]          = useState({ type: null, data: null });
   const [showImport,     setShowImport]     = useState(false);
   const [showCargadores, setShowCargadores] = useState(false);
+  const [showHojas,      setShowHojas]      = useState(false);
   const [showReport,     setShowReport]     = useState(false);
   const [searchTerm,     setSearchTerm]     = useState('');
   const [filterCategory, setFilterCategory] = useState('Todos');
@@ -221,6 +224,16 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
   // lista completa — con muchos equipos, tener que rebuscarlo era tedioso.
   const handleSave = async (data, motivoEstado, { puesto = null, otro = false } = {}) => {
     const wasEdit = modal.type === 'edit';
+    const enPuesto = wasEdit ? puestoDe(liveModalData) : null;
+    if (saleAlQuedar(data.estado, enPuesto)) {
+      const equipo = liveModalData;
+      const { estado, ...resto } = data;
+      const deshacer = await retirarEquipo(enPuesto, equipo, { estado, motivo: motivoEstado });
+      await saveItem(resto);
+      volverAFicha();
+      avisarConDeshacer(`${equipo.nombre} salió de ${enPuesto.nombre} y quedó ${estado}`, deshacer, `${equipo.nombre} volvió a ${enPuesto.nombre}`);
+      return;
+    }
     const guardado = await saveItem(data, motivoEstado);
     if (wasEdit) { volverAFicha(); showToast('Cambios guardados'); return; }
     let mensaje = `${guardado.nombre} añadido`;
@@ -249,7 +262,12 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
   };
 
   const deshecho = 'Se quitó el registro';
-  const handleEvento = async (item, ev) => avisarConDeshacer('Guardado en la hoja de vida', await registrarEvento(item, ev), deshecho);
+  // En un puesto en uso, lo que se registra en el equipo queda también en la hoja del puesto
+  const handleEvento = async (item, ev) => {
+    const puesto = puestoDe(item);
+    if (!puesto || puesto.archivado) return avisarConDeshacer('Guardado en la ficha del equipo', await registrarEvento(item, ev), deshecho);
+    return avisarConDeshacer(`Guardado en la ficha y en la hoja de ${puesto.nombre}`, await registrarEnPuesto(puesto, ev, item, { desdeEquipo: true }), deshecho);
+  };
   const handleAnular = async (item, registro, motivo) =>
     avisarConDeshacer('Registro anulado', await anularRegistro(registro, motivo, { equipo: item }), 'El registro vuelve a contar');
 
@@ -279,7 +297,7 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
   const handleCambiarEstado = async ({ estado, motivo, fecha }) => {
     const lista = listaElegidos.filter(x => x.item.estado !== estado);
     const n = lista.length;
-    const deshacer = estado === 'De Baja' ? await darDeBaja(lista, { motivo, fecha }) : await cambiarEstado(lista.map(x => x.item), estado, motivo);
+    const deshacer = estado === 'De Baja' ? await darDeBaja(lista, { motivo, fecha }) : await cambiarEstado(lista, estado, motivo);
     closeModal();
     setElegidos(null);
     const quienes = `${n} equipo${n === 1 ? '' : 's'}`;
@@ -308,8 +326,9 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
     [items, modal.data],
   );
 
-  // Al eliminar se avisa si alguien espera por ese equipo
-  const { tickets: ticketsAbiertos } = useTicketsPendientes(db, modal.type === 'delete');
+  // Al eliminar o dar de baja se avisa si alguien espera por ese equipo
+  const { tickets: ticketsAbiertos } = useTicketsPendientes(db, ['delete', 'deactivate', 'estado'].includes(modal.type));
+  const ticketsDelEquipo = modal.data ? ticketsAbiertos.filter(t => t.equipoId === modal.data.id) : [];
 
   const stats = useMemo(() => {
     const activos = items.filter(i => i.estado !== 'De Baja');
@@ -393,11 +412,11 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
   const exportTitle = hasFilters ? 'Descarga en Excel lo que estás viendo' : 'Descarga todo el inventario en Excel, incluidos los equipos dados de baja';
   const dataActions = (
     <DataActions isAdmin={isAdmin} exportLabel={exportLabel} exportTitle={exportTitle}
-      onExport={() => exportInventory(exportItems)} onImport={() => setShowImport(true)} onReport={() => setShowReport(true)} onCargadores={() => setShowCargadores(true)} />
+      onExport={() => exportInventory(exportItems)} onImport={() => setShowImport(true)} onReport={() => setShowReport(true)} onCargadores={() => setShowCargadores(true)} onHojas={() => setShowHojas(true)} />
   );
 
   // Atajo: "N" añade ("/" abre el buscador de toda la app, ver AppShell). Se ignoran al escribir en un campo y con un modal abierto.
-  const modalOpen = modal.type !== null || showImport || showReport || showCargadores;
+  const modalOpen = modal.type !== null || showImport || showReport || showCargadores || showHojas;
   useEffect(() => {
     const onKey = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey || modalOpen) return;
@@ -602,7 +621,7 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
 
       {/* Barra de la selección: siempre a la vista (en celular, sobre las pestañas) */}
       {elegidos && !showMosaic && (
-        <div data-barra-seleccion className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] bajo:bottom-14 lg:bottom-4 z-20 flex justify-center px-4 pb-2 animate-reveal">
+        <div data-barra-seleccion className="print:hidden sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] bajo:bottom-14 lg:bottom-4 z-20 flex justify-center px-4 pb-2 animate-reveal">
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 bg-brand-ink text-white rounded-2xl shadow-xl pl-5 pr-2 max-[430px]:pl-2 py-2">
             <p role="status" className="text-sm tabular-nums whitespace-nowrap">{listaElegidos.length} elegido{listaElegidos.length === 1 ? '' : 's'}</p>
             <div className="flex items-center gap-2">
@@ -631,16 +650,23 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
       <TrasladarModal isOpen={modal.type === 'trasladar'} onClose={volverAFicha} equipo={modal.type === 'trasladar' ? liveModalData : null}
         origen={modal.type === 'trasladar' ? puestoDe(liveModalData) : null} puestos={puestos} items={items} onConfirm={handleTrasladar} />
       <DeactivateModal isOpen={modal.type === 'deactivate'} onClose={volverAFicha} onDeactivate={handleDeactivate}
-        item={modal.type === 'deactivate' ? liveModalData : null} puesto={modal.type === 'deactivate' ? puestoDe(liveModalData) : null} />
-      <CambiarEstadoModal isOpen={modal.type === 'estado'} onClose={closeModal} lista={listaElegidos} onConfirm={handleCambiarEstado} />
+        item={modal.type === 'deactivate' ? liveModalData : null} puesto={modal.type === 'deactivate' ? puestoDe(liveModalData) : null} tickets={ticketsDelEquipo} />
+      <CambiarEstadoModal isOpen={modal.type === 'estado'} onClose={closeModal} lista={listaElegidos} tickets={ticketsAbiertos} onConfirm={handleCambiarEstado} />
       <AsignarVariosModal isOpen={modal.type === 'asignar'} onClose={closeModal} lista={listaElegidos} puestos={puestos} onConfirm={handleAsignarVarios} />
       <DeleteConfirmModal isOpen={modal.type === 'delete'} onClose={volverAFicha} onConfirm={handleDelete} itemName={modal.data?.nombre}
-        puesto={puestoDe(liveModalData)} tickets={ticketsAbiertos.filter(t => modal.data && t.equipoId === modal.data.id)} />
+        puesto={puestoDe(liveModalData)} tickets={ticketsDelEquipo} />
       {isAdmin && (<>
         <ImportModal isOpen={showImport} onClose={() => setShowImport(false)} items={items} onImport={handleImportar} />
         <ReportModal isOpen={showReport} onClose={() => setShowReport(false)} db={db} items={items} puestos={[...puestos, ...archivados, ...eliminados]} />
         <CargadoresModal isOpen={showCargadores} onClose={() => setShowCargadores(false)} items={items}
           onConfirm={async (lista) => { const n = await completarCargadores(lista); showToast(`${n} cargador${n === 1 ? '' : 'es'} guardado${n === 1 ? '' : 's'} en su casilla`); }} />
+        <CompletarHojasModal isOpen={showHojas} onClose={() => setShowHojas(false)} onBuscar={() => buscarFaltantes(items)}
+          onConfirm={async (lista) => {
+            const deshacer = await completarHojas(lista);
+            setShowHojas(false);
+            const n = lista.length;
+            avisarConDeshacer(n === 1 ? 'El registro ya está en la hoja de su puesto' : `${n} registros ya están en las hojas de sus puestos`, deshacer, 'Las hojas quedaron como estaban');
+          }} />
       </>)}
     </main>
   );

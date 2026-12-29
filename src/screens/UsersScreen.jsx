@@ -11,6 +11,8 @@ import { Button, BotonCancelar, Modal, EmptyState, Field, FormActions, Spinner }
 import { fieldClass } from '../components/ui/fieldClasses';
 import { HistoryModal } from '../components/modals/OtherModals';
 import useAsyncAction from '../hooks/useAsyncAction';
+import { useTicketsPendientes, reasignarTickets } from '../hooks/useTickets';
+import { esMio, personasQueAtienden } from '../utils/tickets';
 import { escuchar } from '../hooks/useConexion';
 import useToast from '../hooks/useToast';
 import { ROLES, sortUsers, filtroUsuario } from '../utils/roles';
@@ -56,12 +58,36 @@ const RoleSelect = ({ user, disabled, onChange }) => (
   </select>
 );
 
+// Si la persona atiende tickets, se elige quién sigue con ellos antes de quitarle el acceso o el rol.
+// `suyos`: sus tickets en proceso. `personas`: quiénes pueden tomarlos (ver personasQueAtienden).
+const PasarTickets = ({ suyos, personas, elegida, onElegir }) => (
+  <div className="mt-4 p-3 rounded-xl bg-amber-50 border border-amber-200">
+    <Field label={`Tiene ${suyos.length} ticket${suyos.length === 1 ? '' : 's'} en proceso. ¿Quién sigue con ${suyos.length === 1 ? 'él' : 'ellos'}?`}
+      hint={elegida ? 'La persona que reportó verá el cambio en su ticket.' : 'Quedan sin quien los atienda y salen como pendientes para todo T.I.'}>
+      <select value={elegida} onChange={e => onElegir(e.target.value)} className={fieldClass}>
+        {personas.map(p => <option key={p.uid} value={p.uid}>{p.etiqueta}</option>)}
+        <option value="">Nadie por ahora</option>
+      </select>
+    </Field>
+  </div>
+);
+// Arranca en quien está haciendo el cambio, si atiende tickets
+const useQuienSigue = (abierto, personas, yo) => {
+  const [elegida, setElegida] = useState('');
+  useEffect(() => {
+    if (abierto) setElegida(personas.some(p => p.uid === yo) ? yo : '');
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al abrir
+  }, [abierto]);
+  return [elegida, setElegida, personas.find(p => p.uid === elegida) ?? null];
+};
+
 // Todo cambio de rol se confirma: con las flechas del teclado, la lista cambia sola.
 // `cambio`: { user, rol } o null.
-const ConfirmarRolModal = ({ cambio, onClose, onConfirm }) => {
+const ConfirmarRolModal = ({ cambio, yo, onClose, onConfirm }) => {
   const ultimo = useRef(cambio);
   if (cambio) ultimo.current = cambio;
-  const { user: u, rol } = ultimo.current ?? {};
+  const { user: u, rol, suyos = [], personas = [] } = ultimo.current ?? {};
+  const [elegida, setElegida, persona] = useQuienSigue(!!cambio, personas, yo);
   return (
     <Modal isOpen={!!cambio} onClose={onClose} title="Cambiar rol" size="sm">
       <p className="text-sm text-brand-ink break-words">
@@ -72,26 +98,29 @@ const ConfirmarRolModal = ({ cambio, onClose, onConfirm }) => {
           ? 'Podrá editar y eliminar equipos, atender tickets y cambiar el rol o el acceso de cualquier persona, incluido el tuyo.'
           : `${ROLE_HELP[rol] ?? ''}.`}
       </p>
+      {suyos.length > 0 && <PasarTickets suyos={suyos} personas={personas} elegida={elegida} onElegir={setElegida} />}
       <FormActions>
         <Button variant="secondary" type="button" onClick={onClose}>Cancelar</Button>
-        <Button type="button" onClick={onConfirm}>Cambiar a {rol}</Button>
+        <Button type="button" onClick={() => onConfirm(suyos.length ? persona : null)}>Cambiar a {rol}</Button>
       </FormActions>
     </Modal>
   );
 };
 
-// Quitar el acceso saca a la persona de la app en ese momento: se confirma. `usuario`: a quién, o null.
-const ConfirmarSalidaModal = ({ usuario, onClose, onConfirm }) => {
-  const ultimo = useRef(usuario);
-  if (usuario) ultimo.current = usuario;
-  const u = ultimo.current;
+// Quitar el acceso saca a la persona de la app en ese momento: se confirma. `salida`: { user, suyos, personas } o null.
+const ConfirmarSalidaModal = ({ salida, yo, onClose, onConfirm }) => {
+  const ultimo = useRef(salida);
+  if (salida) ultimo.current = salida;
+  const { user: u, suyos = [], personas = [] } = ultimo.current ?? {};
+  const [elegida, setElegida, persona] = useQuienSigue(!!salida, personas, yo);
   return (
-    <Modal isOpen={!!usuario} onClose={onClose} title="Quitar el acceso" size="sm">
+    <Modal isOpen={!!salida} onClose={onClose} title="Quitar el acceso" size="sm">
       <p className="text-sm text-brand-ink break-words">¿Quitarle el acceso a <b className="font-semibold">{u?.nombre || u?.email}</b>?</p>
-      <p className="text-sm text-brand-slate mt-2">Si tiene la app abierta, sale de inmediato. Sus tickets y su historial se conservan.</p>
+      <p className="text-sm text-brand-slate mt-2">Si tiene la app abierta, sale de inmediato. Su historial se conserva.</p>
+      {suyos.length > 0 && <PasarTickets suyos={suyos} personas={personas} elegida={elegida} onElegir={setElegida} />}
       <FormActions>
         <Button variant="secondary" type="button" onClick={onClose}>Cancelar</Button>
-        <Button variant="danger" type="button" onClick={onConfirm}>Quitar acceso</Button>
+        <Button variant="danger" type="button" onClick={() => onConfirm(suyos.length ? persona : null)}>Quitar acceso</Button>
       </FormActions>
     </Modal>
   );
@@ -122,7 +151,7 @@ const AddUserModal = ({ isOpen, onClose, onAdd }) => {
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!(uid.trim() || email.trim())} title="Registrar cuenta con contraseña" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} sucio={!!(uid.trim() || email.trim())} title="Registrar cuenta con contraseña" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <p className="text-sm text-brand-slate">
           Solo para quien no usa Google de Betrmedia. Si la persona tiene correo @betrmedia.com, no la registres aquí: pídele que entre con Google y luego cambia su rol en la lista.
@@ -163,7 +192,8 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [historyUser, setHistoryUser] = useState(null);
   const [porConfirmar, setPorConfirmar] = useState(null); // { user, rol } del cambio sin confirmar
-  const [porSalir, setPorSalir] = useState(null); // a quién se le va a quitar el acceso
+  const [porSalir, setPorSalir] = useState(null); // { user, suyos, personas } de a quién se le va a quitar el acceso
+  const { tickets } = useTicketsPendientes(db);
   const [term, setTerm] = useState('');
   const [filtro, setFiltro] = useState('todos');
   const { show: showToast } = useToast();
@@ -204,14 +234,35 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
     user.role === 'Administrador' && (user.active ?? true) && activeAdminCount <= 1;
 
   const nombreDe = (user) => user.nombre || user.email;
-  const deshacer = (user, cambios, accion) => ({
+  const deshacer = (user, cambios, accion, devolver = () => {}) => ({
     ms: 10000,
-    action: { label: 'Deshacer', onClick: async () => { if (await updateUser(user.id, cambios, accion)) showToast(`Se deshizo el cambio de ${nombreDe(user)}`); } },
+    action: { label: 'Deshacer', onClick: async () => {
+      if (!await updateUser(user.id, cambios, accion)) return;
+      try { await devolver(); showToast(`Se deshizo el cambio de ${nombreDe(user)}`); }
+      catch { showToast('Se deshizo el cambio, pero sus tickets no volvieron. Pásalos desde Tickets.'); }
+    } },
   });
-  const aplicarRol = async (user, newRole) => {
+  // Lo que lleva alguien que deja de atender, y a quién se le puede pasar
+  const loQueLleva = (user) => {
+    const quien = { uid: user.id, nombre: user.nombre, email: user.email };
+    const suyos = user.role === 'Administrador' ? tickets.filter(t => t.estado === 'en_proceso' && esMio(t, quien)) : [];
+    return { suyos, personas: personasQueAtienden(users.filter(u => u.id !== user.id), {}) };
+  };
+  // Primero pasan los tickets: si falla, la persona sigue como estaba. Devuelve cómo deshacerlo, o false.
+  const pasarTickets = async (user, { suyos, persona }) => {
+    if (!persona) return () => {};
+    setSaving(user.id); setPageError('');
+    try { return await reasignarTickets(db, currentUser, suyos, persona); }
+    catch (e) { console.error(e); setPageError('No se pudieron pasar los tickets, así que no se cambió nada. Revisa tu conexión e inténtalo de nuevo.'); return false; }
+    finally { setSaving(null); }
+  };
+  const conTickets = (mensaje, { suyos, persona }) => (persona ? `${mensaje}. ${suyos.length === 1 ? 'Su ticket pasó' : `Sus ${suyos.length} tickets pasaron`} a ${persona.uid === currentUser.uid ? 'tu nombre' : persona.nombre}` : mensaje);
+  const aplicarRol = async (user, newRole, pase) => {
     const antes = user.role ?? 'Lector';
+    const devolver = await pasarTickets(user, pase);
+    if (!devolver) return;
     if (await updateUser(user.id, { role: newRole }, `Rol cambiado a "${newRole}".`)) {
-      showToast(`${nombreDe(user)} ahora es ${newRole}`, deshacer(user, { role: antes }, `Se deshizo el cambio de rol: vuelve a "${antes}".`));
+      showToast(conTickets(`${nombreDe(user)} ahora es ${newRole}`, pase), deshacer(user, { role: antes }, `Se deshizo el cambio de rol: vuelve a "${antes}".`, devolver));
     }
   };
 
@@ -221,18 +272,20 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
       setPageError('No puedes quitarle el rol de Administrador: es el único administrador activo.');
       return;
     }
-    setPorConfirmar({ user, rol: newRole });
+    setPorConfirmar({ user, rol: newRole, ...loQueLleva(user) });
   };
 
-  const toggleActive = async (user) => {
+  const toggleActive = async (user, pase = {}) => {
     if (isLastActiveAdmin(user)) {
       setPageError('No puedes desactivar al único administrador activo.');
       return;
     }
     const newActive = !(user.active ?? true);
+    const devolver = await pasarTickets(user, pase);
+    if (!devolver) return;
     if (await updateUser(user.id, { active: newActive }, newActive ? 'Acceso activado.' : 'Acceso desactivado.')) {
-      showToast(newActive ? `${nombreDe(user)} ya puede entrar` : `${nombreDe(user)} ya no puede entrar`,
-        deshacer(user, { active: !newActive }, newActive ? 'Se deshizo: acceso desactivado.' : 'Se deshizo: acceso activado.'));
+      showToast(newActive ? `${nombreDe(user)} ya puede entrar` : conTickets(`${nombreDe(user)} ya no puede entrar`, pase),
+        deshacer(user, { active: !newActive }, newActive ? 'Se deshizo: acceso desactivado.' : 'Se deshizo: acceso activado.', devolver));
     }
   };
 
@@ -247,8 +300,8 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
       <div className="fixed inset-0 bg-glow pointer-events-none" />
 
       <AddUserModal isOpen={showAddModal} onClose={() => setShowAddModal(false)} onAdd={addUser} />
-      <ConfirmarSalidaModal usuario={porSalir} onClose={() => setPorSalir(null)} onConfirm={() => { const u = porSalir; setPorSalir(null); toggleActive(u); }} />
-      <ConfirmarRolModal cambio={porConfirmar} onClose={() => setPorConfirmar(null)} onConfirm={() => { const { user, rol } = porConfirmar; setPorConfirmar(null); aplicarRol(user, rol); }} />
+      <ConfirmarSalidaModal salida={porSalir} yo={currentUser.uid} onClose={() => setPorSalir(null)} onConfirm={(persona) => { const { user, suyos } = porSalir; setPorSalir(null); toggleActive(user, { suyos, persona }); }} />
+      <ConfirmarRolModal cambio={porConfirmar} yo={currentUser.uid} onClose={() => setPorConfirmar(null)} onConfirm={(persona) => { const { user, rol, suyos } = porConfirmar; setPorConfirmar(null); aplicarRol(user, rol, { suyos, persona }); }} />
 
       <div className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
 
@@ -303,8 +356,8 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
         </details>
 
         {/* Buscar y filtrar */}
-        <div className="flex flex-col lg:flex-row lg:items-center gap-3 mb-4">
-          <div className="relative flex-1 lg:min-w-[210px]">
+        <div className="flex flex-col gap-3 mb-4">
+          <div className="relative">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-gray pointer-events-none" aria-hidden="true" />
             <input value={term} onChange={e => setTerm(e.target.value)} placeholder="Nombre o correo" aria-label="Buscar usuarios por nombre o correo"
               className={`w-full bg-white border border-brand-border text-brand-ink placeholder-brand-gray pl-9 ${term ? 'pr-11' : 'pr-2'} h-11 raton:h-10 rounded-xl text-base raton:text-sm focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition shadow-sm`} />
@@ -315,7 +368,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
               </button>
             )}
           </div>
-          <div role="radiogroup" aria-label="Mostrar" onKeyDown={teclasRadio} className="grid grid-cols-2 min-[420px]:grid-cols-3 sm:flex sm:flex-wrap gap-1 p-1 vidrio rounded-xl">
+          <div role="radiogroup" aria-label="Mostrar" onKeyDown={teclasRadio} className="grid grid-cols-2 min-[420px]:grid-cols-3 sm:flex sm:flex-wrap sm:justify-between gap-1 p-1 vidrio rounded-xl">
             {FILTROS.map(([k, label]) => (
               <button key={k} type="button" role="radio" aria-checked={filtro === k} tabIndex={tabRadio(filtro === k)} onClick={() => setFiltro(k)}
                 className={`h-11 raton:h-8 px-2 sm:px-3 rounded-lg text-[13px] sm:text-sm font-medium transition whitespace-nowrap ${filtro === k ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>
@@ -364,7 +417,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
                     </button>
                     <div className="order-2 sm:order-none sm:w-28">
                       {!isSelf && (
-                        <button type="button" onClick={() => (isActive ? setPorSalir(user) : toggleActive(user))} disabled={isSaving || isLastAdmin}
+                        <button type="button" onClick={() => (isActive ? setPorSalir({ user, ...loQueLleva(user) }) : toggleActive(user))} disabled={isSaving || isLastAdmin}
                           title={isLastAdmin ? 'Es el único administrador activo' : undefined}
                           aria-label={isActive ? `Desactivar acceso de ${user.email}` : `Activar acceso de ${user.email}`}
                           className={`w-full h-11 raton:h-9 px-3 flex items-center justify-center gap-1.5 text-xs font-semibold rounded-lg vidrio transition disabled:opacity-50 ${isActive ? 'text-rose-700' : 'text-emerald-800'}`}>

@@ -23,6 +23,39 @@ export const esElMismo = (a, b) => (a.registroId || b.registroId
   ? a.registroId === b.registroId
   : a.tipo === b.tipo && mismoDia(diaDe(a), diaDe(b)) && texto(a.descripcion) === texto(b.descripcion));
 
+// ── Lo registrado en un equipo que no está en la hoja de su puesto ──
+// Hasta diciembre de 2026, registrar desde la ficha de un equipo lo dejaba solo en el equipo.
+// `deEquipos` y `dePuestos`: Map id → registros. El puesto es el que tenía el equipo al registrarlo
+// (según los "Se agrega / Sale" de las hojas), no el de ahora. No cuentan lo anulado, lo importado
+// ni los tickets (ahí se elige si va a la hoja del puesto). Devuelve [{ equipoId, puestoId, registro }].
+const msDe = (h) => h?.timestamp?.toMillis?.() ?? 0;
+export const faltantesEnPuestos = (items, deEquipos, dePuestos) => {
+  const movimientos = new Map(); // equipoId → [{ ms, puestoId, entra }]
+  for (const [puestoId, registros] of dePuestos) {
+    for (const h of registros) {
+      if (h.tipo !== 'cambio' || h.importado) continue;
+      const sale = h.retirado?.equipoId;
+      const entra = h.equipoId !== sale ? h.equipoId : null;
+      if (sale) movimientos.set(sale, [...(movimientos.get(sale) ?? []), { ms: msDe(h), puestoId, entra: false }]);
+      if (entra) movimientos.set(entra, [...(movimientos.get(entra) ?? []), { ms: msDe(h), puestoId, entra: true }]);
+    }
+  }
+  const puestoEn = (item, ms) => {
+    // En un traslado, la salida y la llegada tienen la misma hora: la llegada manda
+    const m = (movimientos.get(item.id) ?? []).sort((a, b) => a.ms - b.ms || Number(a.entra) - Number(b.entra));
+    const antes = m.filter(x => x.ms <= ms).at(-1);
+    if (antes) return antes.entra ? antes.puestoId : null;
+    const despues = m[0];
+    if (despues) return despues.entra ? null : despues.puestoId;
+    return item.puestoId ?? null;
+  };
+  return items.flatMap(item => (deEquipos.get(item.id) ?? [])
+    .filter(h => ANULABLES.includes(h.tipo) && !h.anulado && !h.importado && !h.puestoId && !/\(ticket T-/.test(h.action ?? ''))
+    .map(registro => ({ equipoId: item.id, puestoId: puestoEn(item, msDe(registro)), registro }))
+    .filter(({ puestoId, registro }) => dePuestos.has(puestoId)
+      && !dePuestos.get(puestoId).some(p => (!p.equipoId || p.equipoId === item.id) && esElMismo(p, registro))));
+};
+
 // Los preventivos anteriores al historial con campos solo tienen el texto
 const esPreventivo = (h) => h.tipo === 'preventivo' || (!h.tipo && /^Mantenimiento preventivo/i.test(h.action ?? ''));
 

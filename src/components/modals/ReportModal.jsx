@@ -31,7 +31,7 @@ const ReportModal = ({ isOpen, onClose, db, items, puestos }) => {
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} title="Generar reporte por periodo" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} title="Generar reporte por periodo" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <p className="text-brand-slate text-sm">
           Descarga los movimientos de equipos y puestos: altas, ediciones, bajas, mantenimientos y notas. Cuenta la fecha en que se hizo el trabajo; otra columna dice cuándo se registró.

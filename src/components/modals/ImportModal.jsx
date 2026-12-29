@@ -103,7 +103,7 @@ const ImportModal = ({ isOpen, onClose, items, onImport }) => {
   const textoBoton = [porCrear.length && `Crear ${porCrear.length}`, porActualizar.length && `${porCrear.length ? 'actualizar' : 'Actualizar'} ${porActualizar.length}`].filter(Boolean).join(' y ') || 'Importar';
 
   return (
-    <Modal isOpen={isOpen} onClose={cerrar} ocupado={busy && !error} sucio={!!leidas && total > 0} title="Importar inventario desde Excel" size="lg">
+    <Modal isOpen={isOpen} onClose={cerrar} ocupado={busy && !error} enCola={busy && !!error} sucio={!!leidas && total > 0} title="Importar inventario desde Excel" size="lg">
       {!leidas ? (
         <div className="space-y-4">
           <p className="text-brand-slate text-sm">

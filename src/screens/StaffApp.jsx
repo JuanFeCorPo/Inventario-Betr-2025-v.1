@@ -27,7 +27,7 @@ const StaffApp = ({ db, user, onLogout, onGuardarNombre }) => {
 
   const screen = nav.screen === 'users' && user.role !== 'Administrador' ? 'dashboard' : nav.screen;
 
-  const armarAviso = useCallback((t) => avisoParaTI(t, user.uid), [user.uid]);
+  const armarAviso = useCallback((t) => avisoParaTI(t, user.uid, resumen.usuarios), [user.uid, resumen.usuarios]);
   // Avisos de ticket nuevo, respuesta o ticket que me pasaron, con la app abierta: título de la pestaña y notificación del navegador
   const avisos = useAvisosRespuesta({
     nuevas: resumen.ticketsPendientes, cargando: resumen.cargandoTickets,

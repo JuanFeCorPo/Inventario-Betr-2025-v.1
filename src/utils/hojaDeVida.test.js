@@ -78,6 +78,15 @@ describe('datosHojaPuesto (F-MAN-02)', () => {
     });
     expect(d.personas).toEqual(['Tatiana', 'Dayanna']);
   });
+  it('lo que trae un combo dice en cuál está', () => {
+    const h = datosHojaPuesto({ puesto: { nombre: 'X' }, equipos: [{ id: 'a', categoria: 'CPU', nombre: 'CPU' }, { id: 'b', categoria: 'Periféricos', nombre: 'Combo teclado y mouse', numeroInventario: 'BM-7', casilla: 'teclado' }] });
+    expect(h.componentes.mouse).toEqual([{ texto: 'Incluido en BM-7', retirado: false }]);
+  });
+  it('la casilla que no aplica sale como NO APLICA', () => {
+    const h = datosHojaPuesto({ puesto: { nombre: 'X' }, equipos: [{ id: 'a', categoria: 'CPU', nombre: 'All in One HP' }] });
+    expect(h.componentes.monitor).toEqual([{ texto: 'NO APLICA', retirado: false }]);
+    expect(h.componentes.teclado).toEqual([]);
+  });
   it('componentes por columna, con lo de Observaciones y lo tachado', () => {
     expect(d.componentes.principal).toEqual([{ texto: 'BM-INV-0667 - CPU Thermaltake', retirado: false }]);
     expect(d.componentes.monitor[0].texto).toBe('BM-INV-0115 - Monitor Samsung / SN - 0ACH');

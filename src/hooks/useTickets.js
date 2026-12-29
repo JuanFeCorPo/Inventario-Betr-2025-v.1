@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from 'react';
 import {
-  collection, doc, getDoc, getDocs, query, where, Timestamp, writeBatch, arrayUnion, serverTimestamp,
+  collection, doc, getDoc, getDocs, query, where, Timestamp, writeBatch, arrayUnion, arrayRemove, serverTimestamp,
 } from 'firebase/firestore';
 import { escuchar } from './useConexion';
 import { TICKETS_PATH, PUESTOS_PATH, EQUIPOS_PATH } from '../config/firebase';
@@ -80,6 +80,26 @@ export const useEquipoDelTicket = (db, equipoId) => {
   return visto.id === equipoId ? visto.equipo : undefined;
 };
 
+// Pasa tickets a otra persona de T.I. `persona`: { uid, nombre }. Devuelve cómo deshacerlo.
+export const reasignarTickets = async (db, user, tickets, { uid, nombre }) => {
+  const escribir = async (cambios) => {
+    for (let i = 0; i < tickets.length; i += 400) {
+      const b = writeBatch(db);
+      tickets.slice(i, i + 400).forEach(t => b.update(doc(db, TICKETS_PATH, t.id), cambios(t)));
+      await b.commit();
+    }
+  };
+  const aviso = { autor: 'ti', nombre: user.nombre || user.email, texto: `${nombre} sigue con tu ticket.`, fecha: now(), reasignado: true };
+  await escribir(() => ({
+    estado: 'en_proceso', tomadoPor: nombre, tomadoPorUid: uid, asignadoSinVer: uid === user.uid ? null : uid, actualizado: now(), vistoPorTI: true, vistoPorColaborador: false,
+    mensajes: arrayUnion(aviso),
+  }));
+  return () => escribir(t => ({
+    estado: t.estado, tomadoPor: t.tomadoPor ?? null, tomadoPorUid: t.tomadoPorUid ?? null, asignadoSinVer: t.asignadoSinVer ?? null, actualizado: now(),
+    vistoPorTI: t.vistoPorTI ?? true, vistoPorColaborador: t.vistoPorColaborador ?? true, mensajes: arrayRemove(aviso),
+  }));
+};
+
 // ── Bandeja de T.I. ───────────────────────────
 export const useTicketsTI = (db, user) => {
   const [tickets, setTickets] = useState([]);
@@ -147,14 +167,7 @@ export const useTicketsTI = (db, user) => {
 
   // Pasarlo a otra persona de T.I. (o tomarlo uno mismo): quien reportó ve quién lo lleva ahora,
   // y a quien lo recibe se le avisa hasta que lo abra (`asignadoSinVer`).
-  const reasignar = async (t, { uid, nombre }) => {
-    const b = writeBatch(db);
-    b.update(ref(t), {
-      estado: 'en_proceso', tomadoPor: nombre, tomadoPorUid: uid, asignadoSinVer: uid === user.uid ? null : uid, actualizado: now(), vistoPorTI: true, vistoPorColaborador: false,
-      mensajes: arrayUnion({ ...mensaje(`${nombre} sigue con tu ticket.`), reasignado: true }),
-    });
-    await b.commit();
-  };
+  const reasignar = (t, persona) => reasignarTickets(db, user, [t], persona);
 
   // Responder un ticket sin atender también lo toma: la persona ve quién lo lleva.
   const responder = async (t, texto, archivos = []) => {

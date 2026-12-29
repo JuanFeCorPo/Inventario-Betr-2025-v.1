@@ -6,12 +6,15 @@ import HistoryTimeline from '../HistoryTimeline';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { hoyLocal } from '../../utils/format';
 import { ESTADOS } from '../../config/constants';
+import { saleAlQuedar } from '../../utils/puestos';
+
+const codigos = (tickets) => `${tickets.length === 1 ? 'un ticket abierto' : `${tickets.length} tickets abiertos`} (${tickets.map(t => t.codigo).join(', ')})`;
 
 // Los formularios de este archivo siguen una sola anatomía: <form> (Enter envía),
 // campos con etiqueta, validación propia con mensaje junto al campo, acción
 // bloqueada mientras trabaja y el error de la acción visible dentro del modal.
 
-export const DeactivateModal = ({ isOpen, onClose, onDeactivate, item, puesto = null }) => {
+export const DeactivateModal = ({ isOpen, onClose, onDeactivate, item, puesto = null, tickets = [] }) => {
   const [reason, setReason] = useState('');
   const [fecha, setFecha]   = useState('');
   const [errors, setErrors] = useState({});
@@ -19,7 +22,7 @@ export const DeactivateModal = ({ isOpen, onClose, onDeactivate, item, puesto = 
 
   // Se conserva al cerrar, para que la salida animada tenga contenido
   const ultimo = useRef({});
-  if (isOpen && item) ultimo.current = { item, puesto };
+  if (isOpen && item) ultimo.current = { item, puesto, tickets };
   const ver = ultimo.current;
 
   useEffect(() => {
@@ -38,12 +41,13 @@ export const DeactivateModal = ({ isOpen, onClose, onDeactivate, item, puesto = 
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!reason.trim()} title="Dar de baja equipo" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} sucio={!!reason.trim()} title="Dar de baja equipo" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="rounded-xl border border-brand-border bg-brand-bg/60 px-3.5 py-3">
           <p className="text-sm font-semibold text-brand-ink break-words">{ver.item?.nombre}</p>
           <p className="text-xs text-brand-slate font-mono">{ver.item?.numeroInventario}</p>
           {ver.puesto && <p className="text-xs text-brand-slate mt-1.5">Sale de <b className="font-semibold text-brand-ink">{ver.puesto.nombre}</b> y queda anotado en su hoja de vida.</p>}
+          {ver.tickets?.length > 0 && <p className="text-xs text-amber-900 mt-1.5">Tiene {codigos(ver.tickets)}. Sigue{ver.tickets.length === 1 ? '' : 'n'} en Tickets hasta que lo{ver.tickets.length === 1 ? '' : 's'} resuelvas.</p>}
         </div>
         <Field label="Motivo de la baja" required error={errors.reason}>
           <textarea value={reason} onChange={e => { setReason(e.target.value); setErrors(p => ({ ...p, reason: '' })); }}
@@ -138,7 +142,7 @@ export const DeleteConfirmModal = ({ isOpen, onClose, onConfirm, itemName, puest
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} title="Eliminar equipo" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} title="Eliminar equipo" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <p className="text-brand-slate text-sm">
           El equipo sale del inventario. Tendrás unos segundos para deshacerlo.
@@ -146,7 +150,7 @@ export const DeleteConfirmModal = ({ isOpen, onClose, onConfirm, itemName, puest
         {(puesto || tickets.length > 0) && (
           <ul className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-xl py-3 pr-3.5 pl-8 space-y-1 list-disc">
             {puesto && <li>Está en <b className="font-semibold">{puesto.nombre}</b> y desaparece de su hoja de vida. Si se dañó, usa <b className="font-semibold">Dar de baja</b>: ahí queda anotado.</li>}
-            {tickets.length > 0 && <li>Tiene {tickets.length === 1 ? 'un ticket abierto' : `${tickets.length} tickets abiertos`} ({tickets.map(t => t.codigo).join(', ')}). Se {tickets.length === 1 ? 'podrá' : 'podrán'} resolver igual.</li>}
+            {tickets.length > 0 && <li>Tiene {codigos(tickets)}. Se {tickets.length === 1 ? 'podrá' : 'podrán'} resolver igual.</li>}
           </ul>
         )}
         <Field label={`Escribe «${itemName ?? ''}» para confirmar`}>
@@ -167,7 +171,7 @@ export const DeleteConfirmModal = ({ isOpen, onClose, onConfirm, itemName, puest
 
 // ── Cambiar el estado de varios equipos a la vez ──
 // `lista`: [{ item, puesto }]. Con "De Baja" pide motivo y fecha, y los saca de sus puestos.
-export const CambiarEstadoModal = ({ isOpen, onClose, lista = [], onConfirm }) => {
+export const CambiarEstadoModal = ({ isOpen, onClose, lista = [], tickets = [], onConfirm }) => {
   const [estado, setEstado] = useState('');
   const [motivo, setMotivo] = useState('');
   const [fecha, setFecha] = useState('');
@@ -176,9 +180,13 @@ export const CambiarEstadoModal = ({ isOpen, onClose, lista = [], onConfirm }) =
   useEffect(() => { if (isOpen) { setEstado(''); setMotivo(''); setFecha(hoyLocal()); setErrors({}); reset(); } }, [isOpen, reset]);
 
   const baja = estado === 'De Baja';
-  const enPuesto = lista.filter(x => x.puesto).length;
-  const iguales = estado ? lista.filter(x => x.item.estado === estado).length : 0;
-  const n = lista.length - iguales;
+  const cambian = estado ? lista.filter(x => x.item.estado !== estado) : lista;
+  const enPuesto = cambian.filter(x => x.puesto);
+  const salen = baja ? enPuesto : enPuesto.filter(x => saleAlQuedar(estado, x.puesto));
+  const siguen = enPuesto.length - salen.length;
+  const conTicket = baja ? tickets.filter(t => cambian.some(x => x.item.id === t.equipoId)) : [];
+  const iguales = lista.length - cambian.length;
+  const n = cambian.length;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -193,7 +201,7 @@ export const CambiarEstadoModal = ({ isOpen, onClose, lista = [], onConfirm }) =
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} sucio={!!motivo.trim()} title={`Cambiar el estado de ${lista.length} equipo${lista.length === 1 ? '' : 's'}`} size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} ocupado={busy && !error} enCola={busy && !!error} sucio={!!motivo.trim()} title={`Cambiar el estado de ${lista.length} equipo${lista.length === 1 ? '' : 's'}`} size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <ul aria-label="Equipos elegidos" className="max-h-36 overflow-y-auto rounded-xl border border-brand-border bg-brand-bg/60 divide-y divide-brand-border">
           {lista.map(({ item }) => (
@@ -209,12 +217,12 @@ export const CambiarEstadoModal = ({ isOpen, onClose, lista = [], onConfirm }) =
             {[...ESTADOS, 'De Baja'].map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </Field>
-        {estado && (iguales > 0 || enPuesto > 0) && (
+        {estado && (iguales > 0 || enPuesto.length > 0 || conTicket.length > 0) && (
           <p className="text-xs text-brand-slate bg-brand-bg rounded-lg px-3 py-2">
             {iguales > 0 && <>{iguales === lista.length ? 'Todos ya están' : `${iguales} ya ${iguales === 1 ? 'está' : 'están'}`} en ese estado. </>}
-            {enPuesto > 0 && (baja
-              ? <>{enPuesto} {enPuesto === 1 ? 'sale' : 'salen'} de su puesto y queda anotado en la hoja de vida.</>
-              : <>{enPuesto} {enPuesto === 1 ? 'está en un puesto y sigue' : 'están en un puesto y siguen'} ahí.</>)}
+            {salen.length > 0 && <><b className="font-semibold text-brand-ink">{salen.length} {salen.length === 1 ? 'sale' : 'salen'} de su puesto</b> y queda anotado en la hoja de vida. </>}
+            {siguen > 0 && <>{siguen} {siguen === 1 ? 'está en un puesto y sigue' : 'están en un puesto y siguen'} ahí. </>}
+            {conTicket.length > 0 && <>Hay {codigos(conTicket)} sobre {n === 1 ? 'este equipo' : 'estos equipos'}: {conTicket.length === 1 ? 'sigue' : 'siguen'} en Tickets.</>}
           </p>
         )}
         {baja && (
@@ -231,7 +239,7 @@ export const CambiarEstadoModal = ({ isOpen, onClose, lista = [], onConfirm }) =
           <BotonCancelar disabled={busy} />
           <Button variant="primary" type="submit" disabled={busy || (!!estado && n === 0)} className="flex items-center gap-2">
             {busy && <Spinner size="sm" tone="dark" />}
-            {busy ? 'Guardando…' : baja ? `Dar de baja ${n}` : estado ? `Cambiar ${n}` : 'Cambiar estado'}
+            {busy ? 'Guardando…' : baja ? `Dar de baja ${n}` : salen.length ? `Cambiar ${n} y retirar` : estado ? `Cambiar ${n}` : 'Cambiar estado'}
           </Button>
         </FormActions>
       </form>

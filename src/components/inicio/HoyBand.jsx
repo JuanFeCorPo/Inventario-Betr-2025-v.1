@@ -11,7 +11,7 @@ import { Skeleton, Spinner } from '../ui';
 import { useTicketsTI } from '../../hooks/useTickets';
 import usePuestos from '../../hooks/usePuestos';
 import { tituloTicket, ordenarTickets, haceCuanto, estaAbierto } from '../../utils/tickets';
-import { equiposDelPuesto, resumenPuesto, textoFaltan, ubicacionEquipo } from '../../utils/puestos';
+import { equiposDelPuesto, resumenPuesto, textoFalla, textoFaltan, ubicacionEquipo } from '../../utils/puestos';
 import { getMaintenanceInfo } from '../../utils/maintenance';
 import { EstadoTicket } from '../tickets/TicketUI';
 
@@ -92,12 +92,12 @@ const HoyBand = ({ db, user, items, loading, onNavigate, onAviso }) => {
     .map(p => ({ p, r: resumenPuesto(p, equiposDelPuesto(items, p.id)) }))
     .filter(x => x.r.pendiente)
     .sort((a, b) => b.r.gravedad - a.r.gravedad || a.p.nombre.localeCompare(b.p.nombre, 'es', { numeric: true })), [puestos, items]);
-  const conFalla = pendientes.filter(x => x.r.gravedad === 3).length;
+  const conFalla = pendientes.filter(x => x.r.fuera > 0).length;
 
   const vencidos = useMemo(() => vencidosPorPuesto(items, puestos), [items, puestos]);
   const totalVencidos = vencidos.reduce((s, g) => s + g.equipos.length, 0);
 
-  const motivo = (r) => (r.conFalla > 0 ? { txt: `${r.conFalla} con falla`, cls: 'text-rose-700 font-semibold' }
+  const motivo = (r) => (r.conFalla > 0 ? { txt: textoFalla(r), cls: r.fuera ? 'text-rose-700 font-semibold' : 'text-amber-800 font-semibold' }
     : r.faltan.length ? { txt: textoFaltan(r.faltan), cls: 'text-amber-800' }
       : { txt: 'Mant. vencido', cls: 'text-rose-700' });
 

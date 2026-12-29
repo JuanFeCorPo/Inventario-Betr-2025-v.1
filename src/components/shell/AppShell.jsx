@@ -60,11 +60,12 @@ const MenuUsuario = ({ user, onUsers, enUsuarios, onLogout, onGuardarNombre, avi
   const esAdmin = user.role === 'Administrador';
   const sinNombre = !(user.nombre || '').trim();
 
+  const cerrarNombre = () => { setEditando(false); requestAnimationFrame(() => ref.current?.querySelector('[role="menuitem"]')?.focus()); };
   const guardar = async (e) => {
     e.preventDefault();
     if (nombre.trim().length < 3) { setError('Escribe tu nombre y apellido.'); return; }
     setGuardando(true); setError('');
-    try { await onGuardarNombre(nombre.trim()); setEditando(false); }
+    try { await onGuardarNombre(nombre.trim()); cerrarNombre(); }
     catch { setError('No se pudo guardar. Revisa tu conexión.'); }
     finally { setGuardando(false); }
   };
@@ -82,7 +83,7 @@ const MenuUsuario = ({ user, onUsers, enUsuarios, onLogout, onGuardarNombre, avi
         <ChevronDown size={14} className={`text-white/60 hidden sm:block transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
       {shown && (
-        <div role="menu" aria-label="Cuenta" className={`absolute right-0 top-12 z-50 w-72 bg-white border border-brand-border rounded-2xl shadow-xl shadow-brand-ink/10 overflow-hidden ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
+        <div className={`absolute right-0 top-12 z-50 w-72 bg-white border border-brand-border rounded-2xl shadow-xl shadow-brand-ink/10 overflow-hidden ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
           <div className="flex items-center gap-3 px-4 py-4 border-b border-brand-border bg-brand-bg/50">
             <Avatar user={user} size="lg" />
             <div className="min-w-0">
@@ -96,17 +97,17 @@ const MenuUsuario = ({ user, onUsers, enUsuarios, onLogout, onGuardarNombre, avi
               <label className="block text-xs font-semibold text-brand-slate" htmlFor="mi-nombre">Tu nombre</label>
               <input id="mi-nombre" value={nombre} onChange={e => { setNombre(e.target.value); setError(''); }} autoFocus
                 placeholder="Ej: Juan Felipe Cortés" maxLength={120}
-                className="w-full bg-brand-bg border border-brand-border text-brand-ink text-sm px-3 py-2 rounded-lg focus:outline-none focus:bg-white focus:border-transparent focus:ring-2 focus:ring-[#B86E00]" />
+                className="w-full bg-brand-bg border border-brand-border text-brand-ink text-base raton:text-sm px-3 h-11 raton:h-9 rounded-lg focus:outline-none focus:bg-white focus:border-transparent focus:ring-2 focus:ring-[#B86E00]" />
               {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setEditando(false)} className="text-sm text-brand-slate hover:text-brand-ink px-3 h-11 raton:h-8 rounded-lg vidrio">Cancelar</button>
+                <button type="button" onClick={cerrarNombre} className="text-sm text-brand-slate hover:text-brand-ink px-3 h-11 raton:h-8 rounded-lg vidrio">Cancelar</button>
                 <button type="submit" disabled={guardando} className="text-sm font-semibold vidrio-naranja px-3 h-11 raton:h-8 rounded-lg disabled:opacity-60">
                   {guardando ? 'Guardando…' : 'Guardar'}
                 </button>
               </div>
             </form>
           ) : null}
-          <div className="p-1.5">
+          <div role="menu" aria-label="Cuenta" className="p-1.5">
             {esAdmin && onGuardarNombre && !editando && (
               <button role="menuitem" type="button" className={item} onClick={() => { setNombre(user.nombre || ''); setEditando(true); }}>
                 <PencilLine size={15} className="text-brand-slate" aria-hidden="true" /> {sinNombre ? 'Agregar mi nombre' : 'Cambiar mi nombre'}
@@ -182,7 +183,7 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
       <a href="#contenido" onClick={(e) => { e.preventDefault(); document.getElementById('contenido')?.focus(); }} className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[70] focus:bg-white focus:px-3 focus:py-2 focus:rounded-lg focus:shadow-card">
         Saltar al contenido
       </a>
-      <header className="relative z-30 bg-nav-tech text-white shadow-[0_8px_24px_rgba(21,33,42,0.18)]">
+      <header className="print:hidden relative z-30 bg-nav-tech text-white shadow-[0_8px_24px_rgba(21,33,42,0.18)]">
         <div className="max-w-[1400px] 2xl:max-w-[1600px] min-[2200px]:max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center gap-2 sm:gap-4 xl:gap-6">
           <button type="button" onClick={() => onNavigate('dashboard')} className="flex items-center gap-2 sm:gap-3 min-h-11 min-w-0 sm:flex-shrink-0 rounded-lg" aria-label="BETR MEDIA TECH, ir a Inicio">
             <span className="w-10 h-10 flex items-center justify-center rounded-xl bg-white/[0.06] border border-white/[0.12] flex-shrink-0">
@@ -254,7 +255,7 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
         onElegir={elegir} onVerEquipos={verEquipos} />
 
       {/* Celular y tableta: pestañas abajo, al alcance del pulgar */}
-      <nav aria-label="Secciones" className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#15212A]/90 backdrop-blur-md border-t border-white/10 shadow-[0_-8px_24px_rgba(21,33,42,0.18)] pb-[env(safe-area-inset-bottom)]">
+      <nav aria-label="Secciones" className="print:hidden lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#15212A]/90 backdrop-blur-md border-t border-white/10 shadow-[0_-8px_24px_rgba(21,33,42,0.18)] pb-[env(safe-area-inset-bottom)]">
         <div className="grid grid-cols-4 max-w-3xl mx-auto">
           {PESTANAS.map(p => {
             const activa = actual === p.key;
