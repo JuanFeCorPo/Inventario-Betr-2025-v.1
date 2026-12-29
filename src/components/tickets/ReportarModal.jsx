@@ -49,6 +49,7 @@ const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: sus
   const equipos = deOtro ? deOtro.equiposDe(puestos) : susEquipos;
   const [categoria, setCategoria] = useState('');
   const [equipoId, setEquipoId] = useState('');
+  const [puestoId, setPuestoId] = useState('');
   const [descripcion, setDescripcion] = useState('');
   const [urgencia, setUrgencia] = useState('normal');
   const [errores, setErrores] = useState({});
@@ -60,7 +61,7 @@ const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: sus
   useEffect(() => {
     if (isOpen) {
       setPersona(null); setTomar(true);
-      setCategoria(equipoInicial ? 'equipo' : ''); setEquipoId(equipoInicial ?? '');
+      setCategoria(equipoInicial ? 'equipo' : ''); setEquipoId(equipoInicial ?? ''); setPuestoId('');
       setDescripcion(''); setUrgencia('normal'); setErrores({}); reset(); limpiarAdj();
     }
   }, [isOpen, equipoInicial, reset, limpiarAdj]);
@@ -75,14 +76,17 @@ const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: sus
   const misEquipos = puestos.flatMap(p => (equipos[p.id] ?? []).map(e => ({ ...e, puesto: p })))
     .sort((a, b) => CASILLAS.findIndex(c => c.key === casillaDe(a)) - CASILLAS.findIndex(c => c.key === casillaDe(b)));
   const sinPuesto = puestos.length === 0;
+  // Con más de un puesto se pregunta en cuál: el ticket queda en su hoja de vida
+  const variosPuestos = puestos.length > 1;
+  const puestoElegido = puestos.find(p => p.id === puestoId) ?? null;
   const elegido = misEquipos.find(e => e.id === equipoId);
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const err = validarTicket({ categoria, equipoId, descripcion, persona, deOtro: !!deOtro });
+    const err = validarTicket({ categoria, equipoId, descripcion, persona, deOtro: !!deOtro, faltaPuesto: variosPuestos && !puestoElegido });
     setErrores(err);
     if (Object.keys(err).length) return;
-    run(() => onEnviar({ categoria, puesto: elegido?.puesto ?? puestos[0] ?? null, equipo: elegido ?? null, descripcion, urgencia, archivos: adj.archivos }, { persona, tomar }),
+    run(() => onEnviar({ categoria, puesto: elegido?.puesto ?? (variosPuestos ? puestoElegido : puestos[0]) ?? null, equipo: elegido ?? null, descripcion, urgencia, archivos: adj.archivos }, { persona, tomar }),
       'No se pudo enviar el ticket. Revisa tu conexión e inténtalo de nuevo.');
   };
 
@@ -108,7 +112,7 @@ const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: sus
               <p className="text-xs text-brand-slate break-words">{puestos.map(p => p.nombre).join(', ') || 'Sin puesto asignado'}</p>
               {sinCuenta && <p className="text-xs text-amber-800 mt-1">Aún no ha entrado a la app: el ticket lo verá solo T.I.</p>}
             </div>
-            <Button type="button" variant="secondary" size="sm" onClick={() => { setPersona(null); setEquipoId(''); if (categoria === 'equipo') setCategoria(''); }}>Cambiar</Button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => { setPersona(null); setEquipoId(''); setPuestoId(''); if (categoria === 'equipo') setCategoria(''); }}>Cambiar</Button>
           </div>
         ) : (
           <ElegirPersona personas={deOtro.personas} cargando={deOtro.cargando} error={errores.persona} onElegir={(p) => { setPersona(p); setErrores({}); }} />
@@ -147,7 +151,7 @@ const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: sus
                       <Icon size={16} className="text-brand-slate flex-shrink-0" aria-hidden="true" />
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm text-brand-ink leading-snug line-clamp-2 break-words">{e.nombre}</span>
-                        <span className="block text-xs text-brand-gray font-mono">{e.numeroInventario}</span>
+                        <span className="block text-xs text-brand-gray"><span className="font-mono">{e.numeroInventario}</span>{variosPuestos ? ` · ${e.puesto.nombre}` : ''}</span>
                       </span>
                       <span className={`w-4 h-4 rounded-full border-2 flex-shrink-0 ${activo ? 'border-brand-ember bg-brand-orange' : 'border-brand-border'}`} aria-hidden="true" />
                     </button>
@@ -157,6 +161,22 @@ const ReportarModal = ({ isOpen, onClose, puestos: misPuestos = [], equipos: sus
             </ul>
             {errores.equipoId && <p role="alert" className="text-xs text-rose-700 mt-1.5">{errores.equipoId}</p>}
             <p className="text-xs text-brand-gray mt-1.5">El número de inventario está en el sticker del equipo.</p>
+          </fieldset>
+        )}
+
+        {listo && variosPuestos && categoria !== 'equipo' && (
+          <fieldset className="animate-reveal">
+            <legend className="text-xs font-semibold text-brand-slate mb-2">¿En cuál puesto?</legend>
+            <div role="radiogroup" aria-label="Puesto" onKeyDown={teclasRadio} className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {puestos.map((p, i) => (
+                <button key={p.id} type="button" role="radio" aria-checked={puestoId === p.id} tabIndex={tabRadio(puestoId === p.id, !!puestoId, i)}
+                  onClick={() => { setPuestoId(p.id); setErrores(x => ({ ...x, puesto: '' })); }}
+                  className={`min-h-11 px-3 py-2.5 rounded-xl border text-left text-sm font-medium break-words transition ${puestoId === p.id ? 'border-brand-ink bg-brand-ink text-white' : 'vidrio text-brand-ink'}`}>
+                  {p.nombre}
+                </button>
+              ))}
+            </div>
+            {errores.puesto && <p role="alert" className="text-xs text-rose-700 mt-1.5">{errores.puesto}</p>}
           </fieldset>
         )}
 

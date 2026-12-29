@@ -8,6 +8,7 @@ import { findDuplicateConflicts } from '../../utils/duplicates';
 import { hoyLocal, fechaDeISO, isoDeTimestamp } from '../../utils/format';
 import { agruparPuestos } from '../../utils/puestos';
 import { vaEnCronograma } from '../../utils/maintenance';
+import { soloCambios } from '../../utils/historial';
 import { DuplicateWarningModal } from './OtherModals';
 
 // Select nativo (mantiene validación/teclado del navegador) con flecha propia
@@ -26,6 +27,24 @@ const SectionTitle = ({ children }) => (
 );
 
 const NUEVO = { nombre: '', categoria: CATEGORIAS[0], estado: 'Disponible', condicion: 'Nuevo', numeroSerial: '', numeroInventario: '', observaciones: '', personaEncargada: '' };
+
+// El formulario como se guarda: sin los campos que no aplican a la categoría
+const paraGuardar = (crudo) => {
+  const data = { ...crudo };
+  if (vaEnCronograma(data)) {
+    data.sinMantenimiento = data.sinMantenimiento === true;
+    data.frecuenciaMantenimientoMeses = Number(data.frecuenciaMantenimientoMeses) || FRECUENCIA_MANTENIMIENTO_MESES_DEFAULT;
+  } else {
+    delete data.frecuenciaMantenimientoMeses;
+    delete data.sinMantenimiento;
+  }
+  if (CATEGORIAS_CON_CARGADOR.includes(data.categoria)) data.cargador = (data.cargador ?? '').trim().toUpperCase();
+  else delete data.cargador;
+  if (!CATEGORIAS_CON_ESPECIFICACIONES.includes(data.categoria)) {
+    CAMPOS_ESPECIFICACIONES.forEach(({ key }) => delete data[key]);
+  }
+  return data;
+};
 
 // `puestos`: si viene, al añadir se puede dejar el equipo ya en su puesto.
 const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puestos = [], encargados = [], onAddEncargado, puesto = null, onAbrirPuesto, onTrasladar }) => {
@@ -112,20 +131,9 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puest
     setConflicts([]);
     setSaving(true);
     try {
-      const data = { ...item };
+      // Al editar se guarda solo lo que se cambió: el resto pudo cambiar mientras el formulario estaba abierto
+      const data = currentItem ? { id: currentItem.id, ...soloCambios(paraGuardar(JSON.parse(initial.current)), paraGuardar(item)) } : paraGuardar(item);
       if (data.fechaIngreso) data.fechaIngreso = Timestamp.fromDate(fechaDeISO(data.fechaIngreso));
-      if (vaEnCronograma(data)) {
-        data.sinMantenimiento = data.sinMantenimiento === true;
-        data.frecuenciaMantenimientoMeses = Number(data.frecuenciaMantenimientoMeses) || FRECUENCIA_MANTENIMIENTO_MESES_DEFAULT;
-      } else {
-        delete data.frecuenciaMantenimientoMeses;
-        delete data.sinMantenimiento;
-      }
-      if (CATEGORIAS_CON_CARGADOR.includes(data.categoria)) data.cargador = (data.cargador ?? '').trim().toUpperCase();
-      else delete data.cargador;
-      if (!CATEGORIAS_CON_ESPECIFICACIONES.includes(data.categoria)) {
-        CAMPOS_ESPECIFICACIONES.forEach(({ key }) => delete data[key]);
-      }
       // En un puesto, el Encargado lo define el puesto: aquí no se escribe
       if (puesto || elegido) delete data.personaEncargada;
       else if (data.personaEncargada?.trim()) await onAddEncargado?.(data.personaEncargada);
@@ -266,7 +274,7 @@ const ItemFormModal = ({ isOpen, onClose, onSave, currentItem, items = [], puest
           {CATEGORIAS_CON_ESPECIFICACIONES.includes(item.categoria) && (
             <div className="md:col-span-2 border border-brand-border rounded-xl overflow-hidden">
               <button type="button" onClick={() => setSpecsOpen(p => !p)} aria-expanded={specsOpen}
-                className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm font-semibold text-brand-ink hover:bg-brand-bg/70 transition-colors">
+                className="w-full flex items-center justify-between gap-2 px-3.5 min-h-11 py-2.5 text-sm font-semibold text-brand-ink hover:bg-brand-bg/70 transition-colors">
                 <span>
                   Especificaciones técnicas
                   <span className="text-brand-gray font-normal ml-1.5">(opcional)</span>

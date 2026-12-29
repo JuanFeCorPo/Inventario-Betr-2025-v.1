@@ -62,8 +62,8 @@ const vencidosPorPuesto = (items, puestos) => {
     const info = getMaintenanceInfo(item);
     if (info?.urgencia !== 'vencido') continue;
     const u = ubicacionEquipo(item, porId);
-    const clave = u.titulo;
-    const g = grupos.get(clave) ?? { clave, puesto: u.puesto, equipos: [], dias: 0 };
+    const clave = u.puesto?.id ?? u.titulo; // dos puestos pueden llamarse igual
+    const g = grupos.get(clave) ?? { clave, titulo: u.titulo, puesto: u.puesto, equipos: [], dias: 0 };
     g.equipos.push(item);
     g.dias = Math.max(g.dias, -info.diasRestantes);
     grupos.set(clave, g);
@@ -74,7 +74,7 @@ const vencidosPorPuesto = (items, puestos) => {
 // "en 3 puestos · 1 en stock"
 const detalleVencidos = (vencidos) => {
   const enPuesto = vencidos.filter(g => g.puesto).length;
-  const otros = vencidos.length - enPuesto;
+  const otros = vencidos.filter(g => !g.puesto).reduce((s, g) => s + g.equipos.length, 0);
   return [enPuesto && `en ${enPuesto} puesto${enPuesto === 1 ? '' : 's'}`, otros && `${otros} sin puesto`].filter(Boolean).join(' · ');
 };
 
@@ -169,10 +169,10 @@ const HoyBand = ({ db, user, items, loading, onNavigate, onAviso }) => {
           <ul className="divide-y divide-brand-border border-t border-brand-border">
             {vencidos.slice(0, 3).map(g => (
               <Fila key={g.clave} onClick={() => (g.puesto ? onNavigate('puestos', { puestoId: g.puesto.id }) : onNavigate('maintenance', { ver: 'urgencia' }))}
-                label={`${g.clave}: ${g.equipos.length} vencido${g.equipos.length === 1 ? '' : 's'}, el más antiguo hace ${g.dias} días (${g.equipos.map(e => e.numeroInventario || e.nombre).join(', ')}). ${g.puesto ? 'Abrir hoja de vida' : 'Ver mantenimientos'}`}>
+                label={`${g.titulo}: ${g.equipos.length} vencido${g.equipos.length === 1 ? '' : 's'}, el más antiguo hace ${g.dias} días (${g.equipos.map(e => e.numeroInventario || e.nombre).join(', ')}). ${g.puesto ? 'Abrir hoja de vida' : 'Ver mantenimientos'}`}>
                 <span className="w-2 h-2 rounded-full bg-rose-600 flex-shrink-0" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium text-brand-ink leading-snug line-clamp-2 break-words">{g.clave}</span>
+                  <span className="block text-sm font-medium text-brand-ink leading-snug line-clamp-2 break-words">{g.titulo}</span>
                   <span className="block text-xs text-brand-gray truncate">{g.equipos.map(e => e.numeroInventario || e.nombre).join(', ')}</span>
                 </span>
                 <span className="text-xs text-brand-slate tabular-nums whitespace-nowrap">hace {g.dias} d</span>

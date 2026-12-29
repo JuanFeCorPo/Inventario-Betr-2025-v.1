@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { codigoTicket, tituloTicket, ordenarTickets, pendientesTI, haceCuanto, validarTicket, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, firmaRespuesta, tituloPestana, tituloPestanaTI, avisoParaTI, novedadParaColaborador, personasParaTicket } from './tickets';
+import { codigoTicket, tituloTicket, ordenarTickets, pendientesTI, haceCuanto, validarTicket, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, firmaRespuesta, tituloPestana, tituloPestanaTI, avisoParaTI, novedadParaColaborador, personasParaTicket, reapertura } from './tickets';
 
 const ts = (ms) => ({ toMillis: () => ms });
 
@@ -129,5 +129,21 @@ describe('ticket a nombre de otra persona', () => {
   });
   it('pide elegir a la persona', () => {
     expect(validarTicket({ categoria: 'otro', descripcion: 'algo pasa', deOtro: true })).toEqual({ persona: 'Elige quién lo pide.' });
+  });
+});
+
+describe('puesto y reapertura', () => {
+  it('con más de un puesto hay que elegir en cuál, salvo si ya eligió un equipo', () => {
+    const d = { descripcion: 'No carga nada', faltaPuesto: true };
+    expect(validarTicket({ ...d, categoria: 'internet' }).puesto).toBeTruthy();
+    expect(validarTicket({ ...d, categoria: 'equipo', equipoId: 'e1' }).puesto).toBeUndefined();
+    expect(validarTicket({ ...d, categoria: 'internet', faltaPuesto: false })).toEqual({});
+  });
+  it('reapertura: solo si estuvo resuelto y sigue abierto', () => {
+    const f = ts(5);
+    expect(reapertura({ estado: 'recibido' })).toBeNull();
+    expect(reapertura({ estado: 'resuelto', resueltoAt: ts(1) })).toBeNull();
+    expect(reapertura({ estado: 'recibido', resueltoAt: ts(1), mensajes: [{ reapertura: true, fecha: f }] })).toEqual({ cuando: f });
+    expect(reapertura({ estado: 'en_proceso', resueltoAt: ts(1) })).toEqual({ cuando: null });
   });
 });

@@ -16,7 +16,7 @@ const DataActions = ({ isAdmin, exportLabel, exportTitle, onExport, onImport, on
         <Database size={15} aria-hidden="true" /> <span className="hidden min-[360px]:inline">Datos</span> <ChevronDown size={14} className={`text-brand-gray transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
       {shown && (
-        <div role="menu" className={`absolute right-0 top-12 z-40 w-72 max-w-[calc(100vw-2rem)] bg-white border border-brand-border rounded-2xl shadow-xl shadow-brand-ink/10 p-1.5 ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
+        <div role="menu" aria-label="Datos del inventario" className={`absolute right-0 top-12 z-40 w-72 max-w-[calc(100vw-2rem)] bg-white border border-brand-border rounded-2xl shadow-xl shadow-brand-ink/10 p-1.5 ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
           <button role="menuitem" type="button" className={item} onClick={elegir(onExport)}>
             <Download size={15} className="text-brand-slate mt-0.5 flex-shrink-0" aria-hidden="true" />
             <span><span className="block">{exportLabel}</span><span className="block text-xs text-brand-gray">{exportTitle}</span></span>

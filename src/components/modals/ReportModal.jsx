@@ -53,7 +53,7 @@ const ReportModal = ({ isOpen, onClose, db, items }) => {
           <div className="grid grid-cols-2 gap-2">
             {[{ value: 'xlsx', label: 'Excel (.xlsx)' }, { value: 'csv', label: 'CSV (.csv)' }].map(opt => (
               <button key={opt.value} type="button" onClick={() => setFormat(opt.value)} aria-pressed={format === opt.value}
-                className={`px-4 py-2.5 rounded-xl text-sm font-medium border transition ${
+                className={`min-h-11 px-4 py-2.5 rounded-xl text-sm font-medium border transition ${
                   format === opt.value
                     ? 'bg-brand-orange/10 border-brand-orange text-brand-ember'
                     : 'bg-brand-bg border-brand-border text-brand-slate hover:border-brand-orange/40'

@@ -9,7 +9,10 @@
 // firestore.rules (función isCompanyGoogleUser).
 export const COMPANY_DOMAIN = 'betrmedia.com';
 
-export const ROLES = ['Administrador', 'Lector', 'Colaborador'];
+export const ROLES = ['Administrador', 'Auxiliar', 'Lector', 'Colaborador'];
+
+// Quién puede añadir equipos. El Auxiliar ve todo y añade; el Lector solo mira.
+export const puedeAnadir = (role) => role === 'Administrador' || role === 'Auxiliar';
 
 // Personal de T.I. que trabaja con el inventario (todo lo que no es Colaborador).
 // Un perfil sin rol es un usuario antiguo: se trata como Lector.
@@ -31,7 +34,7 @@ export const filtroUsuario = (u, filtro) => filtro === 'todos'
 export const accessForUnregistered = (fbUser) =>
   isGoogleUser(fbUser) && fbUser.emailVerified && isCompanyEmail(fbUser.email) ? 'signup' : 'deny';
 
-// Orden de la lista de usuarios: administradores, lectores y luego colaboradores; alfabético dentro.
+// Orden de la lista de usuarios: administradores, auxiliares, lectores y luego colaboradores; alfabético dentro.
 export const sortUsers = (users) =>
   [...users].sort((a, b) =>
     ROLES.indexOf(a.role ?? 'Lector') - ROLES.indexOf(b.role ?? 'Lector')

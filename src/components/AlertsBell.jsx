@@ -3,7 +3,7 @@ import { usePopover } from '../hooks/usePopover';
 
 // Avisos: todo lo que pide atención en un solo lugar (solicitudes + inventario).
 // `alerts` ya viene filtrada por el padre (sin las descartadas en los últimos
-// 15 días). Las de solicitudes no se pueden descartar: se van al atenderlas.
+// 15 días; solo un Administrador puede: `onDismiss`). Las de solicitudes no se pueden descartar: se van al atenderlas.
 const AlertsBell = ({ alerts, onGoTo, onDismiss, botonClassName = 'w-11 h-11 raton:w-10 raton:h-10 vidrio text-brand-slate shadow-sm hover:shadow-md' }) => {
   const { open, setOpen, ref, shown } = usePopover();
 
@@ -44,8 +44,8 @@ const AlertsBell = ({ alerts, onGoTo, onDismiss, botonClassName = 'w-11 h-11 rat
                       </button>
                     )}
                   </p>
-                  {!alert.noDescartable && (
-                    <button onClick={() => onDismiss(alert.id)} aria-label="Descartar aviso por 15 días" title="Descartar por 15 días"
+                  {onDismiss && !alert.noDescartable && (
+                    <button onClick={() => onDismiss(alert)} aria-label="Ocultar este aviso 15 días para todo T.I." title="Ocultar 15 días para todo T.I. Vuelve antes si hay más casos."
                       className={`flex-shrink-0 w-11 h-11 -m-3 raton:w-7 raton:h-7 raton:-m-1 flex items-center justify-center rounded-md ${isHigh ? 'text-rose-700 hover:text-rose-900' : 'text-amber-800 hover:text-amber-950'}`}>
                       <X size={14} />
                     </button>

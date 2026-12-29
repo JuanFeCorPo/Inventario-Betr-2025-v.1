@@ -17,7 +17,7 @@ import { Button, Modal, Skeleton } from '../components/ui';
 import { CASILLAS, equiposPorCasilla } from '../utils/puestos';
 import { formatFecha } from '../utils/format';
 import {
-  CATEGORIAS_TICKET, ESTADOS_TICKET, haceCuanto, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, tieneRespuestaNueva, novedadParaColaborador,
+  CATEGORIAS_TICKET, ESTADOS_TICKET, haceCuanto, estaAbierto, quienAtiende, lineaParaColaborador, ordenarParaColaborador, tieneRespuestaNueva, novedadParaColaborador, reapertura,
 } from '../utils/tickets';
 import { useMiPuesto, useMisTickets, leerAdjunto } from '../hooks/useTickets';
 import useToast from '../hooks/useToast';
@@ -125,12 +125,13 @@ const PASOS = ['recibido', 'en_proceso', 'resuelto'];
 const Seguimiento = ({ ticket }) => {
   const actual = PASOS.indexOf(ticket.estado);
   const quien = quienAtiende(ticket);
+  const otraVez = reapertura(ticket);
   const detalle = {
-    recibido: haceCuanto(ticket.creadoAt),
+    recibido: otraVez ? (otraVez.cuando ? haceCuanto(otraVez.cuando) : '') : haceCuanto(ticket.creadoAt),
     en_proceso: actual >= 1 ? (quien ? `Lo atiende ${quien}` : 'T.I. lo atiende') : '',
     resuelto: actual === 2 ? haceCuanto(ticket.resueltoAt ?? ticket.actualizado) : '',
   };
-  const etiqueta = { recibido: 'Recibido', en_proceso: 'En proceso', resuelto: 'Resuelto' };
+  const etiqueta = { recibido: otraVez ? 'Reabierto' : 'Recibido', en_proceso: 'En proceso', resuelto: 'Resuelto' };
   return (
     <ol className="grid grid-cols-3" aria-label="Seguimiento del ticket">
       {PASOS.map((p, i) => {
@@ -204,7 +205,7 @@ const MiPuesto = ({ puesto, equipos, onReportar }) => {
                       <Icon size={16} aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm text-white truncate">{e.nombre}</span>
+                      <span className="block text-sm text-white leading-snug line-clamp-2 break-words">{e.nombre}</span>
                       <span className={`block text-xs truncate ${aviso ? `${aviso.cls} font-medium` : 'text-white/60'}`}>
                         {aviso ? aviso.txt : <>Nº <span className="font-mono">{e.numeroInventario || '—'}</span></>}
                       </span>

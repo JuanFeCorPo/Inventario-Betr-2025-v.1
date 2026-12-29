@@ -19,6 +19,11 @@ body {
 /* Con la barra de selección a la vista, el aviso sube para no taparle el botón */
 body:has([data-barra-seleccion]) [data-avisos] { transform: translateY(-4.25rem); }
 
+/* Hasta tableta, con una ventana abierta el aviso va arriba: abajo le taparía los botones */
+@media (max-width: 1023px) {
+  body:has(.modal-overlay[data-state="open"]) [data-avisos] { bottom: auto; top: 0.5rem; transform: none; }
+}
+
 /* Cifras de ancho fijo en tablas (fechas, Nº, totales alinean en columna) */
 td, th { font-variant-numeric: tabular-nums; }
 
@@ -128,7 +133,7 @@ p { text-wrap: pretty; }
 }
 
 /* Foco visible con el color de marca (solo teclado) */
-button:focus-visible, a:focus-visible, [tabindex]:not([tabindex="-1"]):focus-visible {
+button:focus-visible, a:focus-visible, input[type="checkbox"]:focus-visible, summary:focus-visible, [tabindex]:not([tabindex="-1"]):focus-visible {
   outline: 2px solid #B86E00;
   outline-offset: 2px;
 }

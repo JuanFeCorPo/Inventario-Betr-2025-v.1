@@ -117,7 +117,7 @@ const Acciones = ({ t, acciones, onAviso }) => {
               placeholder="Ej: se cambió el mouse por el BM-INV-0538 y quedó funcionando." className={`${fieldClass} h-20 resize-none bg-white`} />
           </Field>
           {t.puestoId && (
-            <label className="flex items-start gap-2 py-2 raton:py-0 text-xs text-brand-slate cursor-pointer">
+            <label className="flex items-start gap-2 min-h-11 py-3 raton:min-h-0 raton:py-0 text-xs text-brand-slate cursor-pointer">
               <input type="checkbox" checked={registrar} onChange={e => setRegistrar(e.target.checked)} className="mt-0.5 w-4 h-4 rounded border-brand-border" />
               <span>Registrar en la hoja de vida de <b>{t.puestoNombre}</b> (el reporte como Novedad y esto como Correctivo)</span>
             </label>
@@ -181,24 +181,31 @@ const Detalle = ({ t, isAdmin, acciones, onCerrar, onAviso, onVerPuesto, cargarA
     {isAdmin && <div className="px-5 py-3 border-b border-brand-border bg-brand-bg/40"><Acciones key={t.id} t={t} acciones={acciones} onAviso={onAviso} /></div>}
     <div className="px-5 py-4 space-y-4">
       <Conversacion ticket={t} yo="ti" cargarAdjunto={cargarAdjunto} />
-      {isAdmin && estaAbierto(t) && <CampoMensaje key={t.id} borrador={`respuesta:${t.id}`} onEnviar={(texto, archivos) => acciones.responder(t, texto, archivos)} placeholder={`Responder a ${t.creadoPor?.nombre?.split(' ')[0] || 'la persona'}…`} />}
+      {isAdmin && t.estado === 'recibido' && <p className="text-xs text-brand-slate">Al responder, el ticket queda en proceso a tu nombre.</p>}
+      {isAdmin && estaAbierto(t) && <CampoMensaje key={t.id} borrador={`respuesta:${t.id}`} onEnviar={async (texto, archivos) => { await acciones.responder(t, texto, archivos); if (t.estado === 'recibido') onAviso('Respuesta enviada. El ticket quedó a tu nombre'); }} placeholder={`Responder a ${t.creadoPor?.nombre?.split(' ')[0] || 'la persona'}…`} />}
     </div>
   </article>
 );
 
 const enGrande = () => window.matchMedia('(min-width: 1024px)').matches;
 
+// Sin filtro en la dirección ('' o ausente) o con uno que no existe: los abiertos
+const filtroDe = (ver) => (['resueltos', 'todos'].includes(ver) ? ver : 'abiertos');
+
 // El ticket abierto y los filtros están en la dirección (ver hooks/useNavegacion).
 const SolicitudesScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAtras }) => {
   const isAdmin = user.role === 'Administrador';
   const { tickets, loading, ...acciones } = useTicketsTI(db, user);
-  const [filtro, setFiltro] = useState(nav.params.ver ?? 'abiertos');
+  const [filtro, setFiltro] = useState(filtroDe(nav.params.ver));
   const [term, setTerm] = useState(nav.params.q ?? '');
   const deRuta = nav.params.ticketId ?? null;
   const [selId, setSelId] = useState(deRuta);
   const [nuevo, setNuevo] = useState({ montado: false, abierto: false });
   const { show: showToast } = useToast();
   useEffect(() => { setSelId(deRuta); }, [deRuta, nav.n]);
+  // Llegar desde otro lado (buscador, aviso, Atrás) trae sus propios filtros: los de antes no quedan puestos
+  useEffect(() => { setTerm(nav.params.q ?? ''); setFiltro(filtroDe(nav.params.ver)); // eslint-disable-next-line react-hooks/exhaustive-deps -- una vez por navegación
+  }, [nav.n]);
   useEffect(() => { onReflejar({ ticketId: deRuta, ver: filtro === 'abiertos' ? '' : filtro, q: term.trim() }); }, [deRuta, filtro, term, onReflejar]);
   // En pantalla grande la lista sigue a la vista: cambiar de ticket no llena el historial. En celular, Atrás vuelve a la lista.
   const abrirTicket = (id) => onNavigate('solicitudes', { ticketId: id, ver: filtro === 'abiertos' ? '' : filtro, q: term.trim() }, enGrande() ? { quieto: true, reemplazar: true } : {});
@@ -218,6 +225,12 @@ const SolicitudesScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAt
   }, [tickets, filtro, term]);
 
   const sel = tickets.find(t => t.id === selId);
+  const noExiste = !!deRuta && !loading && !tickets.some(t => t.id === deRuta);
+  useEffect(() => {
+    if (!noExiste) return;
+    showToast('Ese ticket no existe. Revisa el enlace');
+    onNavigate('solicitudes', {}, { reemplazar: true, quieto: true });
+  }, [noExiste, showToast, onNavigate]);
   // Los archivos de la conversación abierta se leen de su ticket
   const cargarAdjunto = useCallback((adj) => leerAdjunto(db, selId, adj), [db, selId]);
   // En pantalla grande se abre la primera; al abrir una, se marca como vista

@@ -3,7 +3,7 @@ import {
   collection, onSnapshot, doc, updateDoc, setDoc, query, Timestamp, arrayUnion
 } from 'firebase/firestore';
 import {
-  Users, ArrowLeft, Shield, BookOpen,
+  Users, ArrowLeft, Shield, BookOpen, PackagePlus,
   Loader2, UserCheck, Search, ChevronDown,
   UserX, UserPlus, X, History, AlertTriangle, User
 } from 'lucide-react';
@@ -19,18 +19,20 @@ import { teclasRadio, tabRadio } from '../hooks/usePopover';
 // Qué puede hacer cada rol (a la vista en "¿Qué puede hacer cada rol?").
 const ROLE_HELP = {
   Administrador: 'Todo: edita y da de baja equipos, atiende tickets y maneja usuarios',
-  Lector:        'Ve el inventario y puede añadir equipos',
+  Auxiliar:      'Ve todo y añade equipos; no edita ni da de baja',
+  Lector:        'Solo mira: inventario, puestos, tickets y mantenimientos',
   Colaborador:   'Solo su puesto y sus tickets; no ve el inventario',
 };
 
 const ROLE_STYLE = {
   Administrador: { cls: 'bg-brand-orange/10 text-brand-ember border-brand-orange/20', Icon: Shield },
+  Auxiliar:      { cls: 'bg-emerald-50 text-emerald-800 border-emerald-200',            Icon: PackagePlus },
   Lector:        { cls: 'bg-brand-slate/10 text-brand-slate border-brand-slate/20',   Icon: BookOpen },
   Colaborador:   { cls: 'bg-brand-bg text-brand-gray border-brand-border',             Icon: User },
 };
 
 // Filtros de la lista (ver filtroUsuario en utils/roles.js)
-const FILTROS = [['todos', 'Todos'], ['Administrador', 'Admin.'], ['Lector', 'Lectores'], ['Colaborador', 'Colaboradores'], ['inactivos', 'Sin acceso']];
+const FILTROS = [['todos', 'Todos'], ['Administrador', 'Admin.'], ['Auxiliar', 'Auxiliares'], ['Lector', 'Lectores'], ['Colaborador', 'Colaboradores'], ['inactivos', 'Sin acceso']];
 
 const RoleBadge = ({ role }) => {
   const { cls, Icon } = ROLE_STYLE[role] ?? ROLE_STYLE.Lector;
@@ -48,7 +50,7 @@ const RoleSelect = ({ user, disabled, onChange }) => (
     onChange={e => onChange(user, e.target.value)}
     aria-label={`Rol de ${user.email}`}
     title={disabled ? 'Es el único administrador activo' : ROLE_HELP[user.role ?? 'Lector']}
-    className="w-full bg-white border border-brand-border text-brand-ink text-base raton:text-sm font-medium pl-2.5 pr-7 h-11 raton:h-9 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition disabled:opacity-50 disabled:cursor-not-allowed">
+    className="w-full bg-white border border-brand-border text-brand-ink text-base raton:text-sm font-medium pl-2.5 pr-2 h-11 raton:h-9 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#B86E00] transition disabled:opacity-50 disabled:cursor-not-allowed">
     {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
   </select>
 );
@@ -289,10 +291,10 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
               </button>
             )}
           </div>
-          <div role="radiogroup" aria-label="Mostrar" onKeyDown={teclasRadio} className="grid grid-cols-6 sm:flex gap-1 p-1 vidrio rounded-xl">
-            {FILTROS.map(([k, label], i) => (
+          <div role="radiogroup" aria-label="Mostrar" onKeyDown={teclasRadio} className="grid grid-cols-2 min-[420px]:grid-cols-3 sm:flex gap-1 p-1 vidrio rounded-xl">
+            {FILTROS.map(([k, label]) => (
               <button key={k} type="button" role="radio" aria-checked={filtro === k} tabIndex={tabRadio(filtro === k)} onClick={() => setFiltro(k)}
-                className={`${i < 3 ? 'col-span-2' : 'col-span-3'} h-11 raton:h-8 px-2 sm:px-3 rounded-lg text-[13px] sm:text-sm font-medium transition whitespace-nowrap ${filtro === k ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>
+                className={`h-11 raton:h-8 px-2 sm:px-3 rounded-lg text-[13px] sm:text-sm font-medium transition whitespace-nowrap ${filtro === k ? 'bg-brand-ink text-white' : 'text-brand-slate hover:text-brand-ink'}`}>
                 {label} <span className="tabular-nums">{conteo(k)}</span>
               </button>
             ))}
@@ -327,7 +329,7 @@ const UsersScreen = ({ db, currentUser, onBack }) => {
                       </p>
                       {user.nombre && <p className="text-xs text-brand-gray truncate">{user.email}</p>}
                     </div>
-                    <div className="order-1 sm:order-none flex-1 sm:flex-none sm:w-40">
+                    <div className="order-1 sm:order-none flex-1 sm:flex-none sm:w-44">
                       {isSelf
                         ? <RoleBadge role={user.role ?? 'Lector'} />
                         : <RoleSelect user={user} disabled={isSaving || isLastAdmin} onChange={changeRole} />}

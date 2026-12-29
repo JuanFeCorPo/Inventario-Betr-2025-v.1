@@ -27,6 +27,12 @@ describe('cronograma', () => {
     const { filas } = armar(items, new Map(), new Map([['p1', [prev(ts(2026, 3, 1), 'x', { equipoId: 1 }), prev(ts(2026, 4, 1), 'y')]]]));
     expect(filas.map(f => [f.item.id, [...f.hechos.keys()]])).toEqual([[2, [4]], [1, [3]]]);
   });
+  it('lo anulado no cuenta', () => {
+    const items = [cpu(1, { puestoId: 'p1' })];
+    const h = prev(ts(2026, 3, 5), 'Error', { anulado: { por: 'x', motivo: 'mes equivocado' } });
+    const { filas } = armar(items, new Map([[1, [h, prev(ts(2026, 6, 2), 'Bueno')]]]), new Map([['p1', [{ ...h, equipoId: 1 }]]]));
+    expect([...filas[0].hechos.keys()]).toEqual([6]);
+  });
   it('solo cuenta el año pedido', () => {
     const { filas } = armar([cpu(1, { ultimoMantenimiento: ts(2025, 8, 5) })]);
     expect(filas[0].hechos.size).toBe(0);

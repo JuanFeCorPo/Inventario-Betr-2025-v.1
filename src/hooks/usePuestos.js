@@ -6,10 +6,11 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  collection, doc, onSnapshot, query, Timestamp, writeBatch, deleteField,
+  collection, doc, getDocs, onSnapshot, query, Timestamp, writeBatch, deleteField,
 } from 'firebase/firestore';
 import { PUESTOS_PATH, EQUIPOS_PATH } from '../config/firebase';
 import { CATEGORIAS_CON_MANTENIMIENTO } from '../config/constants';
+import { esElMismo, ultimoTrasAnular } from '../utils/historial';
 import { etiquetaEquipo, limpiarPersonas, casillaDe, recientesPrimero, moverPersonas, nombresPersonas, archivadosRecientesPrimero } from '../utils/puestos';
 
 const HISTORIAL = 'historial';
@@ -49,8 +50,11 @@ const usePuestos = (db, user) => {
     batch.set(ref, { fecha: now(), responsable: user.nombre || user.email, ...entry, timestamp: now(), user: user.email });
     return ref;
   };
-  const equipoLog = (batch, equipoId, action, extra = {}) =>
-    batch.set(doc(collection(db, EQUIPOS_PATH, equipoId, HISTORIAL)), { timestamp: now(), user: user.email, action, ...extra });
+  const equipoLog = (batch, equipoId, action, extra = {}) => {
+    const ref = doc(collection(db, EQUIPOS_PATH, equipoId, HISTORIAL));
+    batch.set(ref, { timestamp: now(), user: user.email, action, ...extra });
+    return ref;
+  };
 
   // Lo que sale de una casilla queda anotado con su casilla: así la hoja de vida
   // lo muestra tachado en la columna correcta (como en el Excel).
@@ -226,24 +230,47 @@ const usePuestos = (db, user) => {
   // ── Mantenimiento, novedad o nota ────────────
   // Un preventivo también actualiza `ultimoMantenimiento` del equipo principal,
   // así la pantalla de Mantenimientos queda al día sin registrarlo dos veces.
+  // El registro del puesto y el del equipo comparten `registroId`, para anularlos juntos.
+  // Los dos caminos devuelven Deshacer.
+  const deshacerRegistros = (refs, movidos) => async () => {
+    const pasos = [...refs.map(r => b => b.delete(r)),
+      ...movidos.map(({ id, antes }) => b => b.update(doc(db, EQUIPOS_PATH, id), { ultimoMantenimiento: antes ?? deleteField() }))];
+    for (let i = 0; i < pasos.length; i += 450) {
+      const batch = writeBatch(db);
+      pasos.slice(i, i + 450).forEach(paso => paso(batch));
+      await batch.commit();
+    }
+  };
+  const moverUltimo = (batch, item, fechaTs) => {
+    if (fechaTs.toMillis() <= (item.ultimoMantenimiento?.toMillis?.() ?? 0)) return [];
+    batch.update(doc(db, EQUIPOS_PATH, item.id), { ultimoMantenimiento: fechaTs });
+    return [{ id: item.id, antes: item.ultimoMantenimiento }];
+  };
+  const conAntes = (item) => (item.ultimoMantenimiento ? { ultimoAntes: item.ultimoMantenimiento } : {});
+
   const registrarEvento = async (puesto, { tipo, fecha, descripcion, reporta }, principal = null) => {
     const batch = writeBatch(db);
     const fechaTs = fechaATimestamp(fecha);
-    puestoLog(batch, puesto.id, {
-      tipo, fecha: fechaTs, descripcion: descripcion.trim(),
+    const refPuesto = doc(collection(db, PUESTOS_PATH, puesto.id, HISTORIAL));
+    const registroId = refPuesto.id;
+    const refs = [refPuesto];
+    let movidos = [];
+    batch.set(refPuesto, {
+      responsable: user.nombre || user.email, tipo, fecha: fechaTs, descripcion: descripcion.trim(), registroId,
       ...(reporta?.trim() ? { reporta: reporta.trim() } : {}),
       ...(principal && (tipo === 'preventivo' || tipo === 'correctivo') ? { equipoId: principal.id } : {}),
+      timestamp: now(), user: user.email,
     });
     // En el equipo también queda con campos, para su hoja de vida (F-MAN-03)
-    const estructurado = { tipo, fecha: fechaTs, descripcion: descripcion.trim(), responsable: user.nombre || user.email };
+    const estructurado = { tipo, fecha: fechaTs, descripcion: descripcion.trim(), responsable: user.nombre || user.email, registroId, puestoId: puesto.id };
     if (principal && tipo === 'preventivo') {
-      const previo = principal.ultimoMantenimiento?.toMillis?.() ?? 0;
-      if (fechaTs.toMillis() > previo) batch.update(doc(db, EQUIPOS_PATH, principal.id), { ultimoMantenimiento: fechaTs });
-      equipoLog(batch, principal.id, `Mantenimiento preventivo realizado (puesto "${puesto.nombre}").\n${descripcion.trim()}`, estructurado);
+      movidos = moverUltimo(batch, principal, fechaTs);
+      refs.push(equipoLog(batch, principal.id, `Mantenimiento preventivo realizado (puesto "${puesto.nombre}").\n${descripcion.trim()}`, { ...estructurado, ...conAntes(principal) }));
     } else if (principal && tipo === 'correctivo') {
-      equipoLog(batch, principal.id, `Mantenimiento correctivo (puesto "${puesto.nombre}").\n${descripcion.trim()}`, estructurado);
+      refs.push(equipoLog(batch, principal.id, `Mantenimiento correctivo (puesto "${puesto.nombre}").\n${descripcion.trim()}`, estructurado));
     }
     await batch.commit();
+    return deshacerRegistros(refs, movidos);
   };
 
   // ── Mantenimiento preventivo de varios equipos a la vez ──
@@ -253,16 +280,57 @@ const usePuestos = (db, user) => {
     const LOTE = 150; // 3 escrituras por equipo; Firestore admite 500 por lote
     const fechaTs = fechaATimestamp(fecha);
     const desc = descripcion.trim();
+    const refs = []; const movidos = [];
     for (let i = 0; i < lista.length; i += LOTE) {
       const batch = writeBatch(db);
       for (const { item, puesto } of lista.slice(i, i + LOTE)) {
-        if (puesto) puestoLog(batch, puesto.id, { tipo: 'preventivo', fecha: fechaTs, descripcion: desc, equipoId: item.id });
-        if (fechaTs.toMillis() > (item.ultimoMantenimiento?.toMillis?.() ?? 0)) batch.update(doc(db, EQUIPOS_PATH, item.id), { ultimoMantenimiento: fechaTs });
-        equipoLog(batch, item.id, `Mantenimiento preventivo realizado${puesto ? ` (puesto "${puesto.nombre}")` : ''}.\n${desc}`,
-          { tipo: 'preventivo', fecha: fechaTs, descripcion: desc, responsable: user.nombre || user.email });
+        const registroId = doc(collection(db, EQUIPOS_PATH, item.id, HISTORIAL)).id;
+        if (puesto) refs.push(puestoLog(batch, puesto.id, { tipo: 'preventivo', fecha: fechaTs, descripcion: desc, equipoId: item.id, registroId }));
+        movidos.push(...moverUltimo(batch, item, fechaTs));
+        refs.push(equipoLog(batch, item.id, `Mantenimiento preventivo realizado${puesto ? ` (puesto "${puesto.nombre}")` : ''}.\n${desc}`,
+          { tipo: 'preventivo', fecha: fechaTs, descripcion: desc, responsable: user.nombre || user.email, registroId, ...(puesto ? { puestoId: puesto.id } : {}), ...conAntes(item) }));
       }
       await batch.commit();
     }
+    return deshacerRegistros(refs, movidos);
+  };
+
+  // ── Anular un registro mal hecho ─────────────
+  // No se borra: queda tachado con quién y por qué, en la hoja del puesto y en la del equipo.
+  // Si era el último preventivo, el equipo vuelve a la fecha anterior (y a pedir mantenimiento si toca).
+  // `equipo`: el del registro (o el principal del puesto); `puesto`: la hoja desde la que se anula, si hay.
+  const anularRegistro = async (registro, motivo, { equipo = null, puesto = null } = {}) => {
+    const leer = async (ruta, id) => (await getDocs(collection(db, ruta, id, HISTORIAL)))
+      .docs.map(d => ({ id: d.id, ...d.data(), ruta: [ruta, id] }));
+    // Los registros anteriores no guardaban el puesto: puede ser el actual o el que dice el texto
+    const mencionado = /\(puesto "(.+?)"\)/.exec(registro.action ?? '')?.[1];
+    const idsPuestos = new Set([puesto?.id, registro.puestoId, equipo?.puestoId, todos.find(p => p.nombre === mencionado)?.id].filter(Boolean));
+    const delEquipo = equipo ? await leer(EQUIPOS_PATH, equipo.id) : [];
+    const dePuestos = (await Promise.all([...idsPuestos].map(id => leer(PUESTOS_PATH, id)))).flat();
+    // Un registro del puesto sin equipo es del computador que hay en él
+    const suyos = dePuestos.filter(h => (h.equipoId ? h.equipoId === equipo?.id : h.ruta[1] === (puesto?.id ?? equipo?.puestoId)));
+
+    const enPuesto = puesto ? suyos.concat(dePuestos).find(h => h.id === registro.id) : null;
+    const enEquipo = puesto ? null : delEquipo.find(h => h.id === registro.id);
+    const propio = enPuesto ?? enEquipo;
+    if (!propio) throw new Error('El registro ya no existe');
+    const gemelo = (puesto ? delEquipo : suyos).find(h => !h.anulado && esElMismo(h, propio));
+    const anulados = [propio, gemelo].filter(Boolean);
+
+    const batch = writeBatch(db);
+    const refDe = (h) => doc(db, h.ruta[0], h.ruta[1], HISTORIAL, h.id);
+    const anulado = { por: user.nombre || user.email, motivo: motivo.trim(), fecha: now() };
+    anulados.forEach(h => batch.update(refDe(h), { anulado }));
+    const antes = equipo?.ultimoMantenimiento;
+    const ultimo = equipo && antes ? ultimoTrasAnular(antes, [...delEquipo, ...suyos], anulados) : undefined;
+    if (ultimo !== undefined) batch.update(doc(db, EQUIPOS_PATH, equipo.id), { ultimoMantenimiento: ultimo ?? deleteField() });
+    await batch.commit();
+    return async () => {
+      const b = writeBatch(db);
+      anulados.forEach(h => b.update(refDe(h), { anulado: deleteField() }));
+      if (ultimo !== undefined) b.update(doc(db, EQUIPOS_PATH, equipo.id), { ultimoMantenimiento: antes });
+      await b.commit();
+    };
   };
 
   // ── Importar las hojas de vida de Excel (una sola vez) ──
@@ -445,7 +513,7 @@ const usePuestos = (db, user) => {
     });
   };
 
-  return { puestos, archivados, hayImportados, loading, archivarPuesto, reactivarPuesto, pasarAOtroPuesto, eliminarPuesto, savePuesto, asignarEquipo, darDeBaja, cambiarEstado, retirarEquipo, reemplazarEquipo, trasladarEquipo, registrarEvento, registrarPreventivos, importarHojas };
+  return { puestos, archivados, hayImportados, loading, archivarPuesto, reactivarPuesto, pasarAOtroPuesto, eliminarPuesto, savePuesto, asignarEquipo, darDeBaja, cambiarEstado, retirarEquipo, reemplazarEquipo, trasladarEquipo, registrarEvento, registrarPreventivos, anularRegistro, importarHojas };
 };
 
 // Historial en vivo de un puesto, más reciente primero.

@@ -12,6 +12,7 @@
 
 import { CASILLAS, casillaDe, casillaPorTexto, serialLimpio, recientesPrimero } from './puestos';
 import { formatFecha } from './format';
+import { vigentes } from './historial';
 
 export const VERSION_FORMATO = '03';
 const NO_APLICA = 'NO APLICA';
@@ -25,6 +26,7 @@ const codigoEn = (s) => {
 
 // ── Historial de un equipo → entradas de hoja de vida ──
 // Los registros nuevos traen `tipo`; los anteriores se reconocen por el texto.
+// Los anulados no van en el formato; en pantalla sí se ven, tachados (`conAnulados`).
 const LEGADO = [
   [/^Mantenimiento preventivo/i, 'preventivo'],
   [/^Mantenimiento correctivo/i, 'correctivo'],
@@ -32,12 +34,13 @@ const LEGADO = [
   [/^(Asignado|Retirado|Reemplazado|Trasladado|Equipo dado de baja|Equipo reactivado)/i, 'cambio'],
 ];
 
-export function entradasDeEquipo(historial = []) {
-  return historial.flatMap((h) => {
+export function entradasDeEquipo(historial = [], { conAnulados = false } = {}) {
+  return (conAnulados ? historial : vigentes(historial)).flatMap((h) => {
     if (h.tipo) {
       return [{
         fecha: fechaDe(h.fecha) ?? fechaDe(h.timestamp), timestamp: h.timestamp, tipo: h.tipo,
         descripcion: texto(h.descripcion), responsable: texto(h.responsable ?? h.user), reporta: texto(h.reporta),
+        ...(conAnulados ? { registro: h } : {}),
       }];
     }
     const action = texto(h.action);
@@ -124,7 +127,7 @@ export function datosHojaPuesto({ puesto, equipos = [], principal = null, histor
     componentes[r.casilla]?.push({ texto: textoComponente(r.codigo, r.nombre, r.serial), retirado: true });
   }
 
-  const entradas = historial
+  const entradas = vigentes(historial)
     .map(h => ({ fecha: fechaDe(h.fecha), timestamp: h.timestamp, tipo: h.tipo, descripcion: texto(h.descripcion), responsable: texto(h.responsable), reporta: texto(h.reporta) }))
     .filter(h => h.descripcion && !ES_DEL_SISTEMA.test(h.descripcion))
     .sort((a, b) => recientesPrimero(b, a)); // la hoja va de la más antigua a la más reciente

@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────
-//  App del personal de T.I. (Administrador / Lector): el marco con pestañas
+//  App del personal de T.I. (Administrador / Auxiliar / Lector): el marco con pestañas
 //  y la pantalla de cada una. Cada vista tiene su dirección (utils/rutas.js):
 //  una solicitud, la hoja de vida de un puesto, un filtro del inventario.
 // ─────────────────────────────────────────────

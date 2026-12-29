@@ -14,11 +14,15 @@ service cloud.firestore {
     function isActiveAdmin() {
       return isActiveUser() && callerDoc().get('role', 'Lector') == 'Administrador';
     }
-    // Personal de T.I. (Administrador o Lector): el único que ve el inventario.
+    // Personal de T.I. (Administrador, Auxiliar o Lector): el único que ve el inventario.
     // El rol Colaborador (cuentas de Google de la empresa) queda por fuera.
     // Un perfil sin rol es un usuario antiguo y cuenta como Lector.
     function isActiveStaff() {
-      return isActiveUser() && callerDoc().get('role', 'Lector') in ['Administrador', 'Lector'];
+      return isActiveUser() && callerDoc().get('role', 'Lector') in ['Administrador', 'Auxiliar', 'Lector'];
+    }
+    // El Auxiliar ve todo y añade equipos; el Lector solo mira.
+    function isActiveAuxiliar() {
+      return isActiveUser() && callerDoc().get('role', 'Lector') == 'Auxiliar';
     }
 
     // Cuenta de Google Workspace de la empresa, con correo verificado por Google.
@@ -127,7 +131,8 @@ service cloud.firestore {
     // silenciar una alerta indefinidamente escribiendo una fecha lejana.
     function isValidDismissedAlertWrite() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['dismissedAt', 'dismissedBy'])
+      return d.keys().hasOnly(['dismissedAt', 'dismissedBy', 'cantidad'])
+        && (!('cantidad' in d) || (d.cantidad is int && d.cantidad >= 0))
         && d.dismissedAt is timestamp
         && d.dismissedAt <= request.time + duration.value(5, 'm')
         && d.dismissedBy is string;
@@ -139,11 +144,19 @@ service cloud.firestore {
       allow update, delete: if isActiveAdmin();
     }
 
-    // Inventario: solo personal de T.I. (Administrador/Lector), nunca Colaborador.
+    // Inventario: lo ve el personal de T.I., nunca el Colaborador. Lo cambia solo el Administrador.
     match /artifacts/{appId}/public/data/{document=**} {
       allow read:            if isActiveStaff();
-      allow create:          if isActiveStaff();
-      allow update, delete:  if isActiveAdmin();
+      allow write:           if isActiveAdmin();
+    }
+    // El Auxiliar añade equipos (sin puesto: eso va en la hoja de vida) y el nombre del encargado.
+    match /artifacts/{appId}/public/data/equipos/{equipoId} {
+      allow create: if isActiveAuxiliar() && !('puestoId' in request.resource.data)
+        && request.resource.data.addedBy == request.auth.uid;
+    }
+    match /artifacts/{appId}/public/data/encargados/{encargadoId} {
+      allow create: if isActiveAuxiliar() && request.resource.data.keys().hasOnly(['nombre'])
+        && request.resource.data.nombre is string && request.resource.data.nombre.size() <= 120;
     }
 
     // ── Lo que puede ver un Colaborador (además, el personal de T.I. tiene la regla general) ──
@@ -195,10 +208,10 @@ service cloud.firestore {
       allow write: if isValidLoginAttemptWrite();
     }
 
-    // Alertas descartadas — compartidas entre el personal de T.I.
+    // Alertas descartadas — valen para todo el personal de T.I., por eso solo las oculta un Administrador.
     match /dismissedAlerts/{alertId} {
       allow read:  if isActiveStaff();
-      allow write: if isActiveStaff() && isValidDismissedAlertWrite();
+      allow write: if isActiveAdmin() && isValidDismissedAlertWrite();
     }
 
   }

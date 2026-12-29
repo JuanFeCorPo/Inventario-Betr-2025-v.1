@@ -1,5 +1,6 @@
 import { CATEGORIAS, ESTADOS, CONDICIONES, CATEGORIAS_CON_CARGADOR } from '../config/constants';
-import { formatFechaHora, hoyLocal, isoDeTimestamp } from './format';
+import { formatFecha, formatFechaHora, hoyLocal, isoDeTimestamp } from './format';
+import { cambiosLegibles, textoAnulado } from './historial';
 
 // La librería de Excel (xlsx) pesa bastante y la mayoría de las visitas
 // nunca exportan/importan nada — se carga solo cuando de verdad se usa,
@@ -110,8 +111,8 @@ export async function exportItemHistory(item) {
   const historyRows = sorted.map(h => ({
     'Fecha':   h.timestamp?.toDate ? formatFechaHora(h.timestamp.toDate()) : '',
     'Usuario': sanitizeCell(h.user),
-    'Acción':  sanitizeCell(h.action),
-    'Cambios': sanitizeCell((h.changes ?? []).map(c => `${c.field}: '${c.from}' → '${c.to}'`).join(' | ')),
+    'Acción':  sanitizeCell(h.anulado ? `${h.action}\n${textoAnulado(h, formatFecha)}` : h.action),
+    'Cambios': sanitizeCell(cambiosLegibles(h.changes).map(c => `${c.campo}: '${c.de}' → '${c.a}'`).join(' | ')),
   }));
   const wsHist = XLSX.utils.json_to_sheet(historyRows.length ? historyRows : [{ Fecha: '', Usuario: '', 'Acción': 'Sin historial', Cambios: '' }]);
   wsHist['!cols'] = [{ wch: 20 }, { wch: 25 }, { wch: 45 }, { wch: 55 }];
@@ -134,7 +135,7 @@ export async function exportPeriodReport(entries, startDate, endDate, format = '
     'N° Inventario': sanitizeCell(e.equipoInv ?? '—'),
     'Usuario':       sanitizeCell(e.user),
     'Acción':        sanitizeCell(e.action),
-    'Cambios':       sanitizeCell((e.changes ?? []).map(c => `${c.field}: '${c.from}' → '${c.to}'`).join(' | ')),
+    'Cambios':       sanitizeCell(cambiosLegibles(e.changes).map(c => `${c.campo}: '${c.de}' → '${c.a}'`).join(' | ')),
   }));
 
   const wb = XLSX.utils.book_new();

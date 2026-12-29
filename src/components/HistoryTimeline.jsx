@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { History } from 'lucide-react';
 import { EmptyState } from './ui';
 import { formatFecha, formatFechaHora } from '../utils/format';
+import { cambiosLegibles } from '../utils/historial';
+import { TextoRegistro } from './puestos/AnularRegistro';
 
 const HistoryTimeline = ({ history }) => {
   const sorted = useMemo(() => {
@@ -15,17 +17,19 @@ const HistoryTimeline = ({ history }) => {
 
   return (
     <div className="space-y-3">
-      {sorted.map((entry, i) => (
+      {sorted.map((entry, i) => {
+        const cambios = cambiosLegibles(entry.changes);
+        return (
         <div key={`${entry.timestamp?.toMillis?.() ?? i}-${entry.action}`} className="bg-brand-bg border border-brand-border p-4 rounded-xl">
-          <p className="font-medium text-brand-ink whitespace-pre-line text-sm">{entry.action}</p>
+          <p className="font-medium text-brand-ink whitespace-pre-line text-sm"><TextoRegistro registro={entry}>{entry.action}</TextoRegistro></p>
           {entry.fechaBaja && (
             <p className="text-xs text-brand-slate mt-1">Fecha de baja: {formatFecha(entry.fechaBaja.toDate())}</p>
           )}
-          {entry.changes?.length > 0 && (
+          {cambios.length > 0 && (
             <ul className="mt-2 space-y-0.5 text-xs">
-              {entry.changes.map((c, j) => (
-                <li key={j}><span className="capitalize text-brand-slate font-medium">{c.field}:</span>{' '}
-                  <span className="text-brand-gray line-through">{c.from || '—'}</span> → <span className="text-brand-ink font-medium">{c.to || '—'}</span>
+              {cambios.map((c, j) => (
+                <li key={j}><span className="text-brand-slate font-medium">{c.campo}:</span>{' '}
+                  <span className="text-brand-gray line-through">{c.de || '—'}</span> → <span className="text-brand-ink font-medium">{c.a || '—'}</span>
                 </li>
               ))}
             </ul>
@@ -34,7 +38,8 @@ const HistoryTimeline = ({ history }) => {
             {formatFechaHora(entry.timestamp?.toDate())} · <span className="text-brand-ember font-medium">{entry.user}</span>
           </p>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 };

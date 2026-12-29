@@ -1,3 +1,5 @@
+import { textoAnulado } from './historial';
+import { formatFecha } from './format';
 import { collectionGroup, query, where, getDocs, Timestamp } from 'firebase/firestore';
 
 // Junta los movimientos de todos los equipos en un rango de fechas, desde
@@ -20,7 +22,8 @@ export async function gatherPeriodEntries(db, items, startDateStr, endDateStr) {
   snap.docs.forEach(d => {
     const equipoId = d.ref.parent.parent.id;
     const equipo = itemsById.get(equipoId);
-    entries.push({ ...d.data(), equipoNombre: equipo?.nombre, equipoInv: equipo?.numeroInventario });
+    const h = d.data();
+    entries.push({ ...h, ...(h.anulado ? { action: `${h.action ?? h.descripcion ?? ''}\n${textoAnulado(h, formatFecha)}` } : {}), equipoNombre: equipo?.nombre, equipoInv: equipo?.numeroInventario });
   });
 
   items.forEach(item => {

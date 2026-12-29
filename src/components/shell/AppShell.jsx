@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────
 
 import { useCallback, useEffect, useState } from 'react';
-import { Home, MessageSquareWarning, Monitor, Wrench, LogOut, Users, ChevronDown, ShieldCheck, Eye, PencilLine, BellRing, Search } from 'lucide-react';
+import { Home, MessageSquareWarning, Monitor, Wrench, LogOut, Users, ChevronDown, ShieldCheck, Eye, PencilLine, BellRing, Search , PackagePlus } from 'lucide-react';
 import { LOGO_URL } from '../../config/constants';
 import { usePopover } from '../../hooks/usePopover';
 import AlertsBell from '../AlertsBell';
@@ -35,6 +35,7 @@ const etiquetaPestana = (p, n) => (n > 0 ? `${p.label}: ${n} ${p.aviso}` : p.lab
 const nombreVisible = (user) => (user.nombre || '').trim() || (user.email || '').split('@')[0];
 const ROL = {
   Administrador: { icon: ShieldCheck, cls: 'bg-brand-orange/15 text-brand-ember' },
+  Auxiliar:      { icon: PackagePlus, cls: 'bg-emerald-50 text-emerald-800' },
   Lector:        { icon: Eye,         cls: 'bg-blue-50 text-blue-700' },
 };
 
@@ -79,7 +80,7 @@ const MenuUsuario = ({ user, onUsers, enUsuarios, onLogout, onGuardarNombre, avi
         <ChevronDown size={14} className={`text-white/60 hidden sm:block transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
       {shown && (
-        <div role="menu" className={`absolute right-0 top-12 z-50 w-72 bg-white border border-brand-border rounded-2xl shadow-xl shadow-brand-ink/10 overflow-hidden ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
+        <div role="menu" aria-label="Cuenta" className={`absolute right-0 top-12 z-50 w-72 bg-white border border-brand-border rounded-2xl shadow-xl shadow-brand-ink/10 overflow-hidden ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
           <div className="flex items-center gap-3 px-4 py-4 border-b border-brand-border bg-brand-bg/50">
             <Avatar user={user} size="lg" />
             <div className="min-w-0">
@@ -160,7 +161,6 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
   const actual = PESTANAS.some(p => p.key === screen) ? screen : null;
   const conteo = (p) => (p.conteo ? resumen.conteos[p.conteo] ?? 0 : 0);
   const irAlAviso = (alerta) => {
-    if (alerta.id !== 'solicitudes-pendientes') resumen.dismissAlert(alerta.id);
     if (alerta.navigateTo) onNavigate(alerta.navigateTo, alerta.navigateTo === 'maintenance' ? { ver: 'urgencia' } : {});
     else onNavigate('dashboard', { filtro: { categoria: alerta.filterCategory ?? 'Todos', estado: alerta.filterStatus ?? 'Todos' } });
   };
@@ -213,7 +213,7 @@ const AppShell = ({ user, screen, onNavigate, onLogout, onGuardarNombre, resumen
                 <BellRing size={16} className="text-brand-amber" aria-hidden="true" /><span className="hidden 2xl:inline">Activar avisos</span>
               </button>
             )}
-            <AlertsBell alerts={resumen.alerts} onGoTo={irAlAviso} onDismiss={resumen.dismissAlert} botonClassName={`h-11 w-11 ${VIDRIO}`} />
+            <AlertsBell alerts={resumen.alerts} onGoTo={irAlAviso} onDismiss={user.role === 'Administrador' ? resumen.dismissAlert : null} botonClassName={`h-11 w-11 ${VIDRIO}`} />
             <MenuUsuario user={user} onUsers={() => onNavigate('users')} enUsuarios={screen === 'users'} avisos={avisos} onLogout={onLogout} onGuardarNombre={onGuardarNombre} />
           </div>
         </div>

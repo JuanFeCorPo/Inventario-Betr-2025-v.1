@@ -319,7 +319,7 @@ export const Avisos = () => {
       <div key={t.id} role="status" aria-live="polite" onMouseEnter={() => setPausa(true)} onMouseLeave={() => setPausa(false)}
         onFocus={() => setPausa(true)} onBlur={() => setPausa(false)}
         className={`pointer-events-auto flex items-center gap-1 bg-brand-ink text-white text-sm pl-4 pr-1.5 py-1.5 rounded-xl shadow-xl max-w-full ${toast ? 'animate-reveal' : 'animate-toast-out'}`}>
-        <span className="py-1.5 pr-2 min-w-0 text-pretty">{t.message}</span>
+        <span className="py-1.5 pr-2 min-w-0 text-pretty [overflow-wrap:anywhere]">{t.message}</span>
         {t.action && (
           <button type="button" onClick={() => { onDismiss(); t.action.onClick(); }}
             className="text-brand-yellow font-semibold px-2.5 py-1.5 min-h-11 raton:min-h-0 rounded-lg hover:bg-white/10 transition-colors">

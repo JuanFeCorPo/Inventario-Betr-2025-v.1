@@ -19,6 +19,16 @@ describe('entradasDeEquipo', () => {
   });
 });
 
+describe('registros anulados', () => {
+  const h = { id: 'h1', timestamp: ts(2026, 3, 1), tipo: 'preventivo', fecha: ts(2026, 3, 1), descripcion: 'Error', anulado: { por: 'x' } };
+  it('no salen en los formatos; en pantalla sí, con su registro', () => {
+    expect(entradasDeEquipo([h])).toEqual([]);
+    expect(entradasDeEquipo([h], { conAnulados: true })[0].registro).toBe(h);
+    const d = datosHojaPuesto({ puesto: { nombre: 'P' }, historial: [h, { ...h, descripcion: 'Bueno', anulado: undefined }] });
+    expect(d.historial.map(x => x.descripcion)).toEqual(['Bueno']);
+  });
+});
+
 describe('retiradosDelPuesto', () => {
   const items = [
     { numeroInventario: 'BM-INV-0236', nombre: 'Mouse Genius', categoria: 'Periféricos', numeroSerial: 'S1' },

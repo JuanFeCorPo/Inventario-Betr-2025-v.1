@@ -158,20 +158,23 @@ const MaintenanceScreen = ({ db, user, onBack, nav, onReflejar }) => {
   const cerrarModal = () => { setTarget(null); setRegistrarVarios(false); };
 
   // Si falla, el error se propaga al modal (que lo muestra y deja reintentar).
+  const conDeshacer = (mensaje, deshacer) => showToast(mensaje, { action: { label: 'Deshacer', onClick: async () => {
+    try { await deshacer(); showToast('Se quitó del cronograma y de la hoja de vida'); }
+    catch { showToast('No se pudo deshacer. Revisa tu conexión e inténtalo de nuevo.'); }
+  } } });
   const handleConfirm = async (ev) => {
     if (registrarVarios) {
       const n = filasElegidas.length;
-      await registrarPreventivos(filasElegidas.map(({ item, ubic }) => ({ item, puesto: ubic.puesto })), ev);
+      const deshacer = await registrarPreventivos(filasElegidas.map(({ item, ubic }) => ({ item, puesto: ubic.puesto })), ev);
       setRegistrarVarios(false);
       setElegidos(null);
-      showToast(n === 1 ? 'Mantenimiento registrado' : `${n} mantenimientos registrados`);
+      conDeshacer(n === 1 ? 'Mantenimiento registrado' : `${n} mantenimientos registrados`, deshacer);
       return;
     }
     const { item, ubic } = target;
-    if (ubic.puesto) await registrarEnPuesto(ubic.puesto, ev, item);
-    else await registrarEnEquipo(item, ev);
+    const deshacer = ubic.puesto ? await registrarEnPuesto(ubic.puesto, ev, item) : await registrarEnEquipo(item, ev);
     setTarget(null);
-    showToast(target.info ? `Mantenimiento de ${ubic.titulo} registrado · próximo ${formatFecha(proximoTrasRegistrar(item, ev.fecha))}` : `Mantenimiento de ${ubic.titulo} registrado`);
+    conDeshacer(target.info ? `Mantenimiento de ${ubic.titulo} registrado · próximo ${formatFecha(proximoTrasRegistrar(item, ev.fecha))}` : `Mantenimiento de ${ubic.titulo} registrado`, deshacer);
   };
 
   return (

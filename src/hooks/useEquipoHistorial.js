@@ -14,7 +14,7 @@ const useEquipoHistorial = (db, equipoId) => {
     if (!db || !equipoId) { setHistorial([]); return; }
     const unsub = onSnapshot(
       collection(db, EQUIPOS_PATH, equipoId, 'historial'),
-      snap => setHistorial(snap.docs.map(d => d.data())),
+      snap => setHistorial(snap.docs.map(d => ({ ...d.data(), id: d.id }))),
       () => setHistorial([]),
     );
     return unsub;

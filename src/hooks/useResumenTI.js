@@ -32,7 +32,7 @@ const useResumenTI = (db, user) => {
         ? `${bloquean} ${bloquean === 1 ? 'persona no puede' : 'personas no pueden'} trabajar · ${solicitudes.length} ticket${solicitudes.length === 1 ? '' : 's'} sin atender`
         : `${solicitudes.length} ticket${solicitudes.length === 1 ? '' : 's'} sin atender`,
     }] : [];
-    const alerts = [...avisoTickets, ...computeAlerts(items).filter(a => !isAlertDismissed(dismissedMap, a.id))];
+    const alerts = [...avisoTickets, ...computeAlerts(items).filter(a => !isAlertDismissed(dismissedMap, a))];
     return {
       // Lo que recorre el buscador global (los tickets, solo los abiertos)
       datos: { items, puestos: [...puestos, ...archivados], tickets }, cargandoItems,

@@ -17,7 +17,7 @@ const useDismissedAlerts = (db, user) => {
       collection(db, DISMISSED_ALERTS_PATH),
       snap => {
         const next = {};
-        snap.docs.forEach(d => { next[d.id] = d.data().dismissedAt?.toMillis?.() ?? 0; });
+        snap.docs.forEach(d => { next[d.id] = { en: d.data().dismissedAt?.toMillis?.() ?? 0, cantidad: d.data().cantidad ?? null }; });
         setDismissedMap(next);
       },
       () => {},
@@ -25,10 +25,11 @@ const useDismissedAlerts = (db, user) => {
     return unsub;
   }, [db]);
 
-  const dismissAlert = async (alertId) => {
-    await setDoc(doc(db, DISMISSED_ALERTS_PATH, alertId), {
+  const dismissAlert = async (alerta) => {
+    await setDoc(doc(db, DISMISSED_ALERTS_PATH, alerta.id), {
       dismissedAt: Timestamp.now(),
       dismissedBy: user?.email ?? '',
+      cantidad: alerta.cantidad ?? 0,
     });
   };
 

@@ -108,10 +108,12 @@ export const useTicketsTI = (db, user) => {
     ...datos, persona: { uid: persona.uid ?? null, email: persona.email ?? '', nombre: persona.nombre ?? '' },
   }, { registradoPor: yo(), vistoPorTI: true, vistoPorColaborador: false, ...(tomarlo ? { estado: 'en_proceso', tomadoPor: yo() } : {}) });
 
+  // Responder un ticket sin atender también lo toma: la persona ve quién lo lleva.
   const responder = async (t, texto, archivos = []) => {
     const b = writeBatch(db);
     const fichas = escribirAdjuntos(db, b, t.id, archivos);
-    b.update(ref(t), { mensajes: arrayUnion(mensaje(texto, fichas)), actualizado: now(), vistoPorTI: true, vistoPorColaborador: false });
+    b.update(ref(t), { mensajes: arrayUnion(mensaje(texto, fichas)), actualizado: now(), vistoPorTI: true, vistoPorColaborador: false,
+      ...(t.estado === 'recibido' ? { estado: 'en_proceso', tomadoPor: yo() } : {}) });
     await b.commit();
   };
 

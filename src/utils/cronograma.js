@@ -29,6 +29,7 @@ export const candidatosCronograma = (items, anio) => items.filter(i => {
 export const eventosPorEquipo = (items, deEquipos, dePuestos) => {
   const m = new Map();
   const agregar = (id, h) => {
+    if (h.anulado) return;
     const fecha = diaDeTimestamp(h.fecha) ?? diaDeTimestamp(h.timestamp);
     if (!id || !fecha) return;
     if (!m.has(id)) m.set(id, new Map());

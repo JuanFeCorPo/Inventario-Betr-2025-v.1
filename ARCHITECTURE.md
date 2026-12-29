@@ -138,6 +138,7 @@ Un equipo pertenece a un puesto con `equipo.puestoId`. La hoja de vida **no se g
 `{ codigo ('T-0311-4F2'), creadoPor: { uid, email, nombre }, categoria: 'equipo' | 'internet' | 'software' | 'cuentas' | 'impresora' | 'otro', urgencia: 'normal' | 'bloquea', puestoId?, puestoNombre, equipoId?, equipoNombre, equipoCodigo, descripcion, estado: 'recibido' | 'en_proceso' | 'resuelto', creadoAt (hora del servidor), actualizado, mensajes: [{ autor: 'ti' | 'colaborador', nombre, texto, fecha, resolucion? }], vistoPorTI, vistoPorColaborador, tomadoPor?, equipoEnMantenimiento?, solucion?, resueltoAt?, resueltoPor? }`.
 
 - **Colaborador** (`ColaboradorScreen`, `useMiPuesto` / `useMisTickets`): ve sus puestos (su correo en `puestos.correos`, que T.I. escribe en Editar puesto) y los equipos de esos puestos, reporta (`ReportarModal`) y conversa en sus solicitudes.
+- **Responder toma el ticket**: si nadie lo tenía, pasa a `en_proceso` a nombre de quien responde. Con más de un puesto, el formulario pregunta en cuál pasa.
 - **Reabrir** (colaborador): en un ticket resuelto puede contar qué volvió a fallar; pasa a `recibido` con un mensaje `reapertura: true` y sin leer para T.I. Lo permite `isValidTicketReopen` en las reglas (hay que publicarlas para que funcione).
 - **Ticket por otra persona** (`NuevoTicketModal`, `useTickets.crearPor`): el Administrador lo crea a nombre de un colaborador con cuenta; queda con `registradoPor` y, si se toma de una vez, en proceso. Los borradores de respuesta son por ticket.
 - **T.I.** (`SolicitudesScreen`, `useTicketsTI`): bandeja con abiertas primero (las que impiden trabajar arriba). Tomar (opcional: el equipo pasa a En Mantenimiento), responder, resolver y reabrir. Al **resolver**, en un solo lote: la solicitud queda resuelta y, si se marca, la hoja de vida del puesto recibe una **Novedad** (el reporte, con quién lo hizo) y un **Correctivo** (la solución); el equipo recibe el correctivo en su historial y vuelve al estado elegido.
@@ -148,6 +149,12 @@ Un equipo pertenece a un puesto con `equipo.puestoId`. La hoja de vida **no se g
 **Eliminar un puesto** (`eliminarPuesto`): no se borra; queda con `eliminado: true` (oculto, con su historial) y sus equipos salen (En Uso → Disponible, Encargado Betrmedia). Devuelve Deshacer.
 
 **Archivar un puesto** (`archivarPuesto`, `reactivarPuesto`, `pasarAOtroPuesto`): es el "portátiles backup" de las hojas de Sheets y NO borra nada. El puesto queda con `archivado: true` (+ `archivadoAt`, `archivadoPor`, `archivadoMotivo`, `archivadoPersonas`), sale de `puestos` en `usePuestos` y aparece en `archivados` (filtro Archivados de Puestos, la hoja se abre y se descarga pero no se edita; solo "Volver a usar"). Sus equipos se quedan ligados a la hoja (`puestoId`), pasan de En Uso a Disponible, con Encargado Betrmedia y con `sinMantenimiento` + `sinMantenimientoPorArchivo` para que no pidan mantenimiento (al reactivar se quita solo lo que puso el archivo). `pasarAOtroPuesto` mueve en un solo lote equipos y personas elegidos de la hoja de origen a la de destino (`moverPersonas` actualiza `personas` y `correos` de los dos puestos) y deja "Sale…"/"Llega…" en las dos hojas; si se pide, archiva el origen. Las tres devuelven Deshacer. `useMiPuesto` no muestra al colaborador un puesto archivado.
+
+### 3.2d Registros anulados (`utils/historial.js`, `AnularRegistro.jsx`)
+
+Un mantenimiento o novedad mal registrado no se borra: `usePuestos.anularRegistro` le pone `anulado: { por, motivo, fecha }` en la hoja del puesto y en la del equipo (gemelos por `registroId`; los anteriores, por tipo, día y descripción). Sigue a la vista, tachado, pero no cuenta en el cronograma ni sale en los F-MAN. Si era el último preventivo, `ultimoTrasAnular` le devuelve al equipo la fecha anterior (los registros guardan `ultimoAntes`). Registrar también devuelve Deshacer, que sí borra lo recién creado.
+
+**Editar un equipo** guarda solo los campos que la persona cambió (`soloCambios`): lo que otra pantalla u otra persona cambió mientras tanto no se devuelve.
 
 ### 3.3 `users/{uid}`
 
@@ -190,7 +197,7 @@ Vive como ícono de campana en el header (no como banner fijo), con contador de 
 - **Equipos estancados** >30 días en Mantenimiento/Fuera de Servicio.
 - **Mantenimiento preventivo vencido** (la misma regla de 4.2).
 
-Al descartar una alerta (botón "Ver" o la X), queda oculta 15 días (`utils/dismissedAlerts.js`) — compartido entre todos los administradores vía Firestore (`dismissedAlerts/`), y **reaparece** si el problema sigue sin resolverse pasado ese plazo.
+"Ver" solo lleva al problema. La X (solo Administrador) la oculta 15 días para todo T.I. (`dismissedAlerts/`, con la `cantidad` de casos); vuelve antes si los casos aumentan.
 
 ### 4.4 Detección de duplicados (`utils/duplicates.js`)
 Al guardar un equipo se revisan `numeroSerial` y `numeroInventario` contra **todos** los equipos, incluidos los dados de baja (que no aparecen en el listado con el filtro en "Activos", así que un duplicado ahí quedaba invisible). No bloquea: muestra un popup con el equipo en conflicto (nombre, N° de inventario, estado) y deja elegir entre corregir o guardar de todos modos.
@@ -219,14 +226,15 @@ Funciones base:
 - `isRegistered()` — hay sesión Y existe `users/{uid}`.
 - `isActiveUser()` — registrado y `active` ≠ `false` (con `.get('active', true)`, nunca acceso directo a punto, porque Firestore rules explota si el campo no existe).
 - `isActiveAdmin()` — activo y `role == 'Administrador'`.
+- `isActiveStaff()` — Administrador, Auxiliar o Lector (ven todo el inventario). El **Auxiliar** además añade equipos (`isActiveAuxiliar`); el **Lector** solo mira.
 
 | Colección | Lectura | Escritura |
 |---|---|---|
 | `users/{uid}` | dueño o Administrador | solo Administrador |
-| `artifacts/.../equipos/{id}` (y demás bajo `public/data`) | cualquier usuario activo | crear: cualquier usuario activo · editar/borrar: solo Administrador |
+| `artifacts/.../equipos/{id}` (y demás bajo `public/data`) | personal de T.I. | solo Administrador; el Auxiliar crea `equipos` (sin puesto) y `encargados` |
 | `.../equipos/{id}/historial/{entryId}` | cualquier usuario activo | solo Administrador |
 | `loginAttempts/{email}` | pública (`true`) | validada por función — necesario porque se evalúa **antes** de iniciar sesión |
-| `dismissedAlerts/{alertId}` | cualquier usuario activo | cualquier usuario activo, validada por función |
+| `dismissedAlerts/{alertId}` | personal de T.I. | solo Administrador, validada por función |
 
 Las dos últimas colecciones tienen funciones de validación dedicadas (`isValidLoginAttemptWrite`, `isValidDismissedAlertWrite`) que limitan la forma exacta del documento y acotan cuánto se puede adelantar una fecha en el futuro (`duration.value(...)`), ya que se escriben sin los controles normales de rol.
 

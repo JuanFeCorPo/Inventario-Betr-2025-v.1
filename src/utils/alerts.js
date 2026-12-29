@@ -35,7 +35,7 @@ export function computeAlerts(items) {
   Object.entries(byCategoria).forEach(([categoria, count]) => {
     if (count >= MANY_OOS_THRESHOLD) {
       alerts.push({
-        id: `oos-${categoria}`,
+        id: `oos-${categoria}`, cantidad: count,
         severity: 'high',
         message: `${categoria}: ${count} equipos fuera de servicio.`,
         filterCategory: categoria,
@@ -52,7 +52,7 @@ export function computeAlerts(items) {
 
   if (stale.length > 0) {
     alerts.push({
-      id: 'stale-items',
+      id: 'stale-items', cantidad: stale.length,
       severity: 'medium',
       message: `${stale.length} equipo${stale.length !== 1 ? 's llevan' : ' lleva'} más de ${STALE_DAYS_THRESHOLD} días en mantenimiento o fuera de servicio.`,
       filterCategory: 'Todos',
@@ -64,7 +64,7 @@ export function computeAlerts(items) {
   const overdueMaintenance = countOverdueMaintenance(items);
   if (overdueMaintenance > 0) {
     alerts.push({
-      id: 'maintenance-overdue',
+      id: 'maintenance-overdue', cantidad: overdueMaintenance,
       severity: 'high',
       message: `${overdueMaintenance} equipo${overdueMaintenance !== 1 ? 's tienen' : ' tiene'} mantenimiento preventivo vencido.`,
       navigateTo: 'maintenance',
@@ -77,7 +77,7 @@ export function computeAlerts(items) {
   const sinResponsable = items.filter(i => i.estado === 'En Uso' && !i.personaEncargada?.trim()).length;
   if (sinResponsable > 0) {
     alerts.push({
-      id: 'unassigned-in-use',
+      id: 'unassigned-in-use', cantidad: sinResponsable,
       severity: 'medium',
       message: `${sinResponsable} equipo${sinResponsable !== 1 ? 's' : ''} en uso sin persona a cargo asignada.`,
       filterCategory: 'Todos',

@@ -13,6 +13,8 @@ import { entradasDeEquipo, datosHojaEquipo } from '../../utils/hojaDeVida';
 import { TIPOS_EVENTO, nombresPersonas } from '../../utils/puestos';
 import DescargarHoja from '../puestos/DescargarHoja';
 import { EventoModal } from '../puestos/PuestoModals';
+import AnularModal, { BotonAnular, TextoRegistro } from '../puestos/AnularRegistro';
+import { sePuedeAnular } from '../../utils/historial';
 
 const Field = ({ label, value }) => (
   <div>
@@ -21,9 +23,10 @@ const Field = ({ label, value }) => (
   </div>
 );
 
-const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, onDeactivate, onDelete, onAddNote, onRegistrarEvento, puesto = null, onAbrirPuesto, onTrasladar }) => {
+const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, onDeactivate, onDelete, onAddNote, onRegistrarEvento, onAnular, puesto = null, onAbrirPuesto, onTrasladar, enfocar = null }) => {
   const [noteOpen,   setNoteOpen]   = useState(false);
   const [eventoOpen, setEventoOpen] = useState(false);
+  const [porAnular,  setPorAnular]  = useState(null);
   const [note,       setNote]       = useState('');
   const { busy: savingNote, error: noteError, run: runNote, reset: resetNote } = useAsyncAction();
 
@@ -46,10 +49,15 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
   }, [item, historial]);
 
   // Hoja de vida F-MAN-03: lo que del historial va en el formato (más reciente arriba)
-  const entradasHoja = useMemo(() => entradasDeEquipo(historial).reverse(), [historial]);
+  const entradasHoja = useMemo(() => entradasDeEquipo(historial, { conAnulados: true }).reverse(), [historial]);
 
   // Otro equipo, o cerrar: la nota a medio escribir no pasa de uno a otro
   useEffect(() => { setNoteOpen(false); setNote(''); }, [item?.id, isOpen]);
+
+  // Al volver de Editar, Dar de baja…, el foco queda en el botón que se usó
+  useEffect(() => {
+    if (isOpen && enfocar) [...document.querySelectorAll(`[data-accion="${enfocar}"]`)].find(b => b.offsetParent)?.focus({ preventScroll: true });
+  }, [isOpen, enfocar]);
 
   if (!item) return null;
 
@@ -92,7 +100,7 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
             </div>
             {puesto && <Button variant="secondary" size="sm" onClick={() => onAbrirPuesto(puesto)}>Abrir puesto</Button>}
             {isAdmin && item.estado !== 'De Baja' && !puesto?.archivado && (
-              <Button variant="secondary" size="sm" onClick={() => onTrasladar(item)} className="flex items-center gap-1.5">
+              <Button variant="secondary" size="sm" data-accion="trasladar" onClick={() => onTrasladar(item)} className="flex items-center gap-1.5">
                 <MoveRight size={13} aria-hidden="true" /> {puesto ? 'Trasladar' : 'Asignar a un puesto'}
               </Button>
             )}
@@ -178,12 +186,13 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
                   <li key={i} className="grid grid-cols-[80px_1fr] sm:grid-cols-[84px_92px_1fr] gap-x-3 gap-y-1 px-3 py-2 text-sm">
                     <span className="text-xs text-brand-gray tabular-nums pt-0.5">{e.fecha ? formatFecha(e.fecha) : '—'}</span>
                     <span><span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${t.cls}`}>{t.label}</span></span>
-                    <p className="col-span-2 sm:col-span-1 text-brand-ink break-words">
-                      {e.descripcion}
+                    <div className="col-span-2 sm:col-span-1 text-brand-ink break-words">
+                      <TextoRegistro registro={e.registro}>{e.descripcion}</TextoRegistro>
                       {(e.reporta || e.responsable) && (
                         <span className="block text-xs text-brand-gray">{e.reporta ? `Reporta: ${e.reporta}` : e.responsable}</span>
                       )}
-                    </p>
+                      {isAdmin && onAnular && sePuedeAnular(e.registro) && <BotonAnular registro={e.registro} onClick={setPorAnular} />}
+                    </div>
                   </li>
                 );
               })}
@@ -232,25 +241,26 @@ const PreviewModal = ({ isOpen, onClose, item: itemProp, isAdmin, db, onEdit, on
         {/* Acciones */}
         {isAdmin && (<>
           {/* En celular, Eliminar va al final del contenido y no en la barra fija, lejos de Editar */}
-          <Button variant="dangerGhost" onClick={onDelete} className="sm:hidden w-full flex items-center justify-center gap-1.5">
+          <Button variant="dangerGhost" data-accion="delete" onClick={onDelete} className="sm:hidden w-full flex items-center justify-center gap-1.5">
             <Trash2 size={14} /> Eliminar equipo
           </Button>
           <FormActions>
-            <Button variant="dangerGhost" onClick={onDelete} className="hidden sm:flex items-center gap-1.5 mr-auto">
+            <Button variant="dangerGhost" data-accion="delete" onClick={onDelete} className="hidden sm:flex items-center gap-1.5 mr-auto">
               <Trash2 size={14} /> Eliminar
             </Button>
             {item.estado !== 'De Baja' && (
-              <Button variant="secondary" onClick={onDeactivate} className="flex items-center gap-1.5">
+              <Button variant="secondary" data-accion="deactivate" onClick={onDeactivate} className="flex items-center gap-1.5">
                 <Archive size={14} /> Dar de baja
               </Button>
             )}
-            <Button variant="primary" onClick={onEdit} className="flex items-center gap-1.5">
+            <Button variant="primary" data-accion="edit" onClick={onEdit} className="flex items-center gap-1.5">
               <Edit size={14} /> Editar
             </Button>
           </FormActions>
         </>)}
       </div>
     </Modal>
+    <AnularModal registro={porAnular} onClose={() => setPorAnular(null)} onConfirm={async (r, motivo) => { await onAnular(item, r, motivo); setPorAnular(null); }} />
     {onRegistrarEvento && (
       <EventoModal isOpen={eventoOpen} onClose={() => setEventoOpen(false)}
         aviso={vaEnCronograma(item) ? 'Un preventivo también actualiza su próximo mantenimiento.' : ''}

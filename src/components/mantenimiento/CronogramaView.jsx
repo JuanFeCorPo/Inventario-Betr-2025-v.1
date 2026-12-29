@@ -25,6 +25,7 @@ const EJ = 'bg-[#00FF00] text-black font-semibold';
 const Fila = memo(({ f, fila, mesFoco, anio, isAdmin, programando, onRegistrar, onPlan }) => {
   const registrable = isAdmin && f.item.estado !== 'De Baja';
   const altoP = programando ? 'h-11 raton:h-7' : 'h-7'; // al programar con el dedo, casillas de 44 px
+  const altoE = registrable && !programando ? 'h-11 raton:h-7' : 'h-7'; // tocar un mes de E registra
   const fuera = f.rango >= 4 ? 'bg-[#F4CCCC]' : 'bg-white';
   return (
     <tbody>
@@ -56,15 +57,15 @@ const Fila = memo(({ f, fila, mesFoco, anio, isAdmin, programando, onRegistrar, 
           {f.observaciones.map(o => <p key={o.mes}><span className="font-semibold text-brand-ink">{MESES[o.mes - 1]}:</span> {o.texto}</p>)}
         </td>
       </tr>
-      <tr className="h-7">
+      <tr className={altoE}>
         <td className={`${TD} ${PE}`}><abbr title="Ejecutado" className="no-underline">E</abbr></td>
         {MESES.map((m, i) => {
           const si = f.hechos.has(i + 1);
           const tocable = registrable && !programando && !si && !mesFuturo(anio, i + 1);
           return (
-            <td key={m} className={`${TD} p-0 h-7 ${si ? EJ : ''}`}>
+            <td key={m} className={`${TD} p-0 ${altoE} ${si ? EJ : ''}`}>
               {/* Atajo del mouse: con teclado se registra desde el nombre (una parada por fila, no doce) */}
-              {si ? 'E' : tocable ? <button type="button" tabIndex={-1} aria-hidden="true" title={`Registrar en ${m.toLowerCase()}`} onClick={() => onRegistrar(f, i + 1)} className="block w-full h-7 hover:bg-[#00FF00]/30" /> : null}
+              {si ? 'E' : tocable ? <button type="button" tabIndex={-1} aria-hidden="true" title={`Registrar en ${m.toLowerCase()}`} onClick={() => onRegistrar(f, i + 1)} className={`block w-full ${altoE} hover:bg-[#00FF00]/30`} /> : null}
             </td>
           );
         })}

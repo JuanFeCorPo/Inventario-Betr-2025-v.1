@@ -19,6 +19,8 @@ import {
 } from '../../utils/puestos';
 import { retiradosDelPuesto, datosHojaPuesto } from '../../utils/hojaDeVida';
 import { usePuestoHistorial } from '../../hooks/usePuestos';
+import AnularModal, { BotonAnular, TextoRegistro } from './AnularRegistro';
+import { sePuedeAnular } from '../../utils/historial';
 import { usePopover } from '../../hooks/usePopover';
 import useToast from '../../hooks/useToast';
 import { iconoCasilla } from './casillaIcons';
@@ -64,7 +66,7 @@ const AccionesEquipo = ({ equipo, onVerEquipo, onTrasladar, onReemplazar, onReti
         <MoreHorizontal size={16} />
       </button>
       {shown && (
-        <div role="menu" className={`absolute right-0 top-12 raton:top-9 z-30 w-56 bg-white border border-brand-border rounded-xl shadow-xl shadow-brand-ink/10 py-1 ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
+        <div role="menu" aria-label="Acciones del equipo" className={`absolute right-0 top-12 raton:top-9 z-30 w-56 bg-white border border-brand-border rounded-xl shadow-xl shadow-brand-ink/10 py-1 ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
           <button role="menuitem" type="button" className={item} onClick={elegir(e => onVerEquipo(e.id))}><FileText size={14} className="text-brand-slate" /> Ver ficha del equipo</button>
           <button role="menuitem" type="button" className={item} onClick={elegir(onTrasladar)}><MoveRight size={14} className="text-brand-slate" /> Trasladar a otro puesto</button>
           <button role="menuitem" type="button" className={item} onClick={elegir(onReemplazar)}><Repeat2 size={14} className="text-brand-slate" /> Reemplazar</button>
@@ -154,7 +156,7 @@ const MenuMas = ({ onPasar, onArchivar }) => {
         <MoreHorizontal size={16} />
       </button>
       {shown && (
-        <div role="menu" className={`absolute right-0 top-12 z-30 w-60 bg-white border border-brand-border rounded-xl shadow-xl shadow-brand-ink/10 py-1 ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
+        <div role="menu" aria-label="Opciones del puesto" className={`absolute right-0 top-12 z-30 w-60 bg-white border border-brand-border rounded-xl shadow-xl shadow-brand-ink/10 py-1 ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
           <button role="menuitem" type="button" className={item} onClick={() => { setOpen(false); onPasar(); }}><ArrowRightLeft size={15} className="text-brand-slate" /> Pasar a otro puesto</button>
           <button role="menuitem" type="button" className={item} onClick={() => { setOpen(false); onArchivar(); }}><Archive size={15} className="text-brand-slate" /> Archivar puesto</button>
         </div>
@@ -174,7 +176,7 @@ const MenuHoja = ({ crearDatos, onEditar, isAdmin, onPasar, onArchivar }) => {
         <MoreVertical size={16} />
       </button>
       {shown && (
-        <div role="menu" className={`absolute right-0 top-12 z-30 w-52 bg-white border border-brand-border rounded-xl shadow-xl shadow-brand-ink/10 py-1 ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
+        <div role="menu" aria-label="Más acciones" className={`absolute right-0 top-12 z-30 w-52 bg-white border border-brand-border rounded-xl shadow-xl shadow-brand-ink/10 py-1 ${open ? 'animate-pop-in' : 'animate-pop-out'}`}>
           <button role="menuitem" type="button" className={item} onClick={() => { setOpen(false); excel(); }}><FileSpreadsheet size={15} className="text-brand-slate" /> Descargar Excel</button>
           <button role="menuitem" type="button" className={item} onClick={() => { setOpen(false); pdf(); }}><FileText size={15} className="text-brand-slate" /> Descargar PDF</button>
           {isAdmin && <button role="menuitem" type="button" className={item} onClick={() => { setOpen(false); onEditar(); }}><Pencil size={15} className="text-brand-slate" /> Editar puesto</button>}
@@ -281,6 +283,7 @@ const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onB
   const [pasarOpen, setPasarOpen] = useState(false);
   const [reactivando, setReactivando] = useState(false);
   const [eventoOpen, setEventoOpen] = useState(false);
+  const [porAnular, setPorAnular] = useState(null);
   const [mantenimiento, setMantenimiento] = useState(null); // { equipo, info }
   const [picker, setPicker] = useState({ open: false, casilla: null, viejo: null });
   const [traslado, setTraslado] = useState(null);
@@ -321,17 +324,23 @@ const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onB
 
   const crearDatos = () => datosHojaPuesto({ puesto, equipos, principal, historial, items });
   // Aviso con Deshacer para cambios de componentes
-  const conDeshacer = (msg, deshacer) => showToast(msg, {
-    action: deshacer && { label: 'Deshacer', onClick: async () => { try { await deshacer(); showToast('Cambio deshecho'); } catch { showToast('No se pudo deshacer. Revisa tu conexión.'); } } },
+  const conDeshacer = (msg, deshacer, hecho = 'Cambio deshecho') => showToast(msg, {
+    action: deshacer && { label: 'Deshacer', onClick: async () => { try { await deshacer(); showToast(hecho); } catch { showToast('No se pudo deshacer. Revisa tu conexión.'); } } },
   });
 
   const handleSave = async (data) => { await actions.savePuesto(data, equipos); setEditOpen(false); showToast('Puesto guardado'); };
-  const handleEvento = async (ev) => { await actions.registrarEvento(puesto, ev, principal); setEventoOpen(false); showToast('Guardado en la hoja de vida'); };
+  const handleEvento = async (ev) => { const deshacer = await actions.registrarEvento(puesto, ev, principal); setEventoOpen(false); conDeshacer('Guardado en la hoja de vida', deshacer, 'Se quitó el registro'); };
+  const handleAnular = async (registro, motivo) => {
+    const equipo = items.find(i => i.id === registro.equipoId) ?? (registro.equipoId || registro.tipo === 'novedad' ? null : principal);
+    const deshacer = await actions.anularRegistro(registro, motivo, { equipo, puesto });
+    setPorAnular(null);
+    conDeshacer('Registro anulado', deshacer, 'El registro vuelve a contar');
+  };
   const handleMantenimiento = async (ev) => {
     const { equipo } = mantenimiento;
-    await actions.registrarEvento(puesto, ev, equipo);
+    const deshacer = await actions.registrarEvento(puesto, ev, equipo);
     setMantenimiento(null);
-    showToast(`Mantenimiento registrado · próximo ${formatFecha(proximoTrasRegistrar(equipo, ev.fecha))}`);
+    conDeshacer(`Mantenimiento registrado · próximo ${formatFecha(proximoTrasRegistrar(equipo, ev.fecha))}`, deshacer, 'Se quitó el mantenimiento');
   };
   const handlePick = async (equipo, opts, origen) => {
     let deshacer;
@@ -486,10 +495,11 @@ const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onB
                         <span className="text-xs text-brand-gray tabular-nums pt-0.5">{formatFecha(h.fecha?.toDate?.())}</span>
                         <span><TipoBadge tipo={h.tipo} /></span>
                         <div className="col-span-2 sm:col-span-1 min-w-0">
-                          <p className="text-brand-ink whitespace-pre-line break-words">{h.descripcion}</p>
+                          <p className="text-brand-ink"><TextoRegistro registro={h}>{h.descripcion}</TextoRegistro></p>
                           {(h.reporta || h.responsable) && (
                             <p className="2xl:hidden text-xs text-brand-gray mt-0.5 break-words">{h.reporta ? `Reporta: ${h.reporta}` : h.responsable}</p>
                           )}
+                          {puedeEditar && sePuedeAnular(h) && <BotonAnular registro={h} onClick={setPorAnular} />}
                         </div>
                         {/* En pantallas anchas, responsable en su propia columna (como en la hoja) */}
                         <span className="hidden 2xl:block text-xs text-brand-gray pt-0.5 break-words">{h.reporta ? `Reporta: ${h.reporta}` : h.responsable}</span>
@@ -561,6 +571,7 @@ const HojaDeVida = ({ db, puesto, equipos, items, puestos, isAdmin, actions, onB
         </div>
       </div>
 
+      <AnularModal registro={porAnular} onClose={() => setPorAnular(null)} onConfirm={handleAnular} />
       <PuestoFormModal isOpen={editOpen} onClose={() => setEditOpen(false)} onSave={handleSave} puesto={puesto} puestos={puestos}
         onEliminar={() => { setEditOpen(false); setEliminarOpen(true); }} />
       <EliminarPuestoModal isOpen={eliminarOpen} onClose={() => setEliminarOpen(false)} puesto={puesto} equipos={equipos} onConfirm={handleEliminar}

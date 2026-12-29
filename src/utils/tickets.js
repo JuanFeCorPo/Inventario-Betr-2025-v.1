@@ -72,11 +72,12 @@ export const haceCuanto = (v, ahora = Date.now()) => {
 
 // Valida lo que el colaborador escribe antes de enviar.
 // `deOtro`: lo escribe T.I. a nombre de otra persona.
-export const validarTicket = ({ categoria, equipoId, descripcion, persona, deOtro = false }) => {
+export const validarTicket = ({ categoria, equipoId, descripcion, persona, deOtro = false, faltaPuesto = false }) => {
   const errores = {};
   if (deOtro && !persona) errores.persona = 'Elige quién lo pide.';
   if (!CATEGORIAS_TICKET[categoria]) errores.categoria = 'Elige qué tipo de problema es.';
   if (categoria === 'equipo' && !equipoId) errores.equipoId = 'Elige el equipo que falla.';
+  if (categoria && categoria !== 'equipo' && faltaPuesto) errores.puesto = 'Elige el puesto donde pasa.';
   const d = String(descripcion ?? '').trim();
   if (d.length < 5) errores.descripcion = deOtro ? 'Escribe qué pasa (al menos unas palabras).' : 'Cuéntanos qué pasa (al menos unas palabras).';
   if (d.length > 2000) errores.descripcion = 'Máximo 2000 caracteres.';
@@ -94,6 +95,10 @@ export const quienAtiende = (t) => {
   const conNombre = [...(t.mensajes ?? [])].reverse().find(m => m.autor === 'ti' && m.nombre && !String(m.nombre).includes('@'));
   return conNombre ? String(conNombre.nombre).trim().split(/\s+/)[0] : s.split('@')[0];
 };
+
+// Volvió a abrirse después de resuelto (lo pidió la persona o lo hizo T.I.). `cuando` puede faltar.
+export const reapertura = (t) => (estaAbierto(t) && t.resueltoAt
+  ? { cuando: (t.mensajes ?? []).filter(m => m.reapertura).at(-1)?.fecha ?? null } : null);
 
 // La línea que responde "¿qué pasa con mi problema?" (la etiqueta ya dice el estado).
 export const lineaParaColaborador = (t, ahora = Date.now()) => {

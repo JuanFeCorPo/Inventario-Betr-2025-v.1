@@ -18,6 +18,7 @@ import { CambiarEstadoModal, DeactivateModal, DeleteConfirmModal } from '../comp
 import useInventory   from '../hooks/useInventory';
 import usePuestos     from '../hooks/usePuestos';
 import useEncargados  from '../hooks/useEncargados';
+import { puedeAnadir } from '../utils/roles';
 import { STATUS_DOT } from '../config/constants';
 import { exportInventory, normalize } from '../utils/excel';
 import EquipmentAgeChart from '../components/EquipmentAgeChart';
@@ -93,18 +94,16 @@ const EquipoCard = ({ item, onAction, elegido, onElegir }) => (
     className={`w-full flex items-center justify-between px-4 py-3.5 text-left border rounded-xl shadow-sm transition-colors ${elegido ? 'bg-brand-orange/10 border-brand-orange/50' : 'bg-white border-brand-border hover:bg-brand-bg/50'}`}>
     <div className="flex items-center gap-3 min-w-0">
       {elegido !== undefined && <input type="checkbox" tabIndex={-1} aria-hidden="true" readOnly checked={elegido} className="w-4 h-4 pointer-events-none flex-shrink-0 accent-[#1C2B35]" />}
-      <div className="flex flex-col items-start gap-1 flex-shrink-0">
-        <StatusDot status={item.estado} />
-        {item.condicion === 'Nuevo' && <NewBadge />}
-      </div>
       <div className="min-w-0">
         <div className="flex items-center gap-1.5">
           <CategoryIcon categoria={item.categoria} nombre={item.nombre} size={13} className="text-brand-gray flex-shrink-0" />
           <p className="font-semibold text-brand-ink text-sm leading-snug line-clamp-2 break-words">{item.nombre}</p>
         </div>
-        <p className="inline-block text-xs font-mono font-semibold text-brand-slate bg-brand-bg px-1.5 py-0.5 rounded mt-1">
-          {item.numeroInventario}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
+          <span className="text-xs font-mono font-semibold text-brand-slate bg-brand-bg px-1.5 py-0.5 rounded">{item.numeroInventario}</span>
+          <StatusDot status={item.estado} />
+          {item.condicion === 'Nuevo' && <NewBadge />}
+        </div>
       </div>
     </div>
     {elegido === undefined && <ChevronRight size={16} className="text-brand-gray flex-shrink-0" />}
@@ -148,8 +147,9 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
   const { filtro, equipoId: equipoInicial } = nav.params;
   const filtroNonce = nav.n;
   const isAdmin = user.role === 'Administrador';
+  const anade = puedeAnadir(user.role);
   const { items, loading, saveItem, deleteItem, restoreItem, importItems, addNote, registrarEvento, completarCargadores } = useInventory(db, user);
-  const { puestos, archivados, loading: cargandoPuestos, trasladarEquipo, asignarEquipo, darDeBaja, cambiarEstado } = usePuestos(db, user);
+  const { puestos, archivados, loading: cargandoPuestos, trasladarEquipo, asignarEquipo, darDeBaja, cambiarEstado, anularRegistro } = usePuestos(db, user);
   const { show: showToast } = useToast();
   const searchRef = useRef(null);
   const inventarioRef = useRef(null);
@@ -185,7 +185,7 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
     if (rutaFicha) onAtras();
   };
   // Cancelar algo que se abrió desde la ficha vuelve a la ficha
-  const volverAFicha = () => { if (modal.data && rutaFicha) setModal(m => ({ ...m, type: 'preview' })); else closeModal(); };
+  const volverAFicha = () => { if (modal.data && rutaFicha) setModal(m => ({ ...m, type: 'preview', desde: m.type })); else closeModal(); };
   // Un cambio con Deshacer
   const avisarConDeshacer = (mensaje, deshacer, alDeshacer) => showToast(mensaje, {
     action: { label: 'Deshacer', onClick: async () => {
@@ -198,7 +198,7 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
   const handleSave = async (data, motivoEstado, { puesto = null, otro = false } = {}) => {
     const wasEdit = modal.type === 'edit';
     const guardado = await saveItem(data, motivoEstado);
-    if (wasEdit) { openModal('preview', data); showToast('Cambios guardados'); return; }
+    if (wasEdit) { volverAFicha(); showToast('Cambios guardados'); return; }
     let mensaje = `${guardado.nombre} añadido`;
     if (puesto) {
       // El equipo ya quedó creado: si falla el puesto, no se repite el equipo, se asigna después
@@ -223,6 +223,11 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
     if (!backup) { showToast(`${nombre} ya no estaba en el inventario`); return; }
     avisarConDeshacer(`${nombre} eliminado`, () => restoreItem(backup), `${nombre} restaurado`);
   };
+
+  const deshecho = 'Se quitó el registro';
+  const handleEvento = async (item, ev) => avisarConDeshacer('Guardado en la hoja de vida', await registrarEvento(item, ev), deshecho);
+  const handleAnular = async (item, registro, motivo) =>
+    avisarConDeshacer('Registro anulado', await anularRegistro(registro, motivo, { equipo: item }), 'El registro vuelve a contar');
 
   const puestosPorId = useMemo(() => new Map([...puestos, ...archivados].map(p => [p.id, p])), [puestos, archivados]);
   const puestoDe = (item) => puestosPorId.get(item?.puestoId) ?? null;
@@ -353,7 +358,7 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
       if (e.metaKey || e.ctrlKey || e.altKey || modalOpen) return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
       if (document.querySelector('.modal-overlay[data-state="open"]')) return;
-      if (e.key === 'n' || e.key === 'N') { e.preventDefault(); openModal('add'); }
+      if (anade && (e.key === 'n' || e.key === 'N')) { e.preventDefault(); openModal('add'); }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -382,10 +387,10 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
           <h2 id="inventario-titulo" className="text-lg font-bold text-brand-ink">Inventario</h2>
           <div className="flex items-center gap-2">
             {dataActions}
-            <button onClick={() => openModal('add')} aria-label="Añadir equipo" title="Añadir equipo (N)"
+            {anade && <button onClick={() => openModal('add')} aria-label="Añadir equipo" title="Añadir equipo (N)"
               className="flex items-center justify-center gap-2 min-w-11 vidrio-naranja text-sm font-semibold px-3 sm:px-4 h-11 raton:h-10 rounded-xl transition">
               <PlusCircle size={15} aria-hidden="true" /> <span className="hidden sm:inline">Añadir equipo</span>
-            </button>
+            </button>}
           </div>
           </div>
           <LineaEstado stats={stats} activo={filterStatus} onToggle={toggleStatus} loading={loading} />
@@ -451,17 +456,17 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
 
         {/* ── Fila de la lista: dónde estás + acciones de datos ── */}
         {!showMosaic && (
-          <div className="flex items-center gap-2 mb-3 px-1 animate-reveal">
+          <div className="flex flex-wrap items-center gap-2 mb-3 px-1 animate-reveal">
             {!searchTerm ? (<>
               <button type="button" onClick={backToMosaic} aria-label="Volver a categorías"
                 className="flex items-center justify-center gap-1.5 min-w-11 text-sm text-brand-slate hover:text-brand-ink px-3 h-11 raton:h-9 rounded-lg vidrio transition flex-shrink-0">
                 <ArrowLeft size={15} aria-hidden="true" /> <span className="hidden min-[430px]:inline">Categorías</span>
               </button>
               <span className="hidden min-[430px]:inline text-brand-gray" aria-hidden="true">/</span>
-              <span className="text-sm font-semibold text-brand-ink truncate min-w-0">
+              <p className="flex-1 basis-32 min-w-0 flex flex-wrap items-baseline gap-x-1.5 text-sm font-semibold text-brand-ink leading-tight">
                 {filterCategory === 'Todos' ? 'Todos los equipos' : filterCategory}
-              </span>
-              <span className="text-xs text-brand-gray tabular-nums flex-shrink-0">· {filteredItems.length} equipo{filteredItems.length !== 1 ? 's' : ''}</span>
+                <span className="text-xs font-normal text-brand-gray tabular-nums whitespace-nowrap">· {filteredItems.length} equipo{filteredItems.length !== 1 ? 's' : ''}</span>
+              </p>
             </>) : (
               <p className="text-xs text-brand-gray tabular-nums min-w-0 truncate">
                 {filteredItems.length} resultado{filteredItems.length !== 1 ? 's' : ''} para «{searchTerm}»
@@ -563,14 +568,14 @@ const InventoryDashboard = ({ user, db, nav, onNavigate, onReflejar, onAtras }) 
         encargados={encargados} onAddEncargado={addEncargado}
         puesto={modal.type === 'edit' ? puestoDe(liveModalData) : null} onAbrirPuesto={abrirPuesto} onTrasladar={(item) => openModal('trasladar', item)} />
       <PreviewModal isOpen={modal.type === 'preview'} onClose={closeModal} item={liveModalData} isAdmin={isAdmin} db={db}
-        onEdit={() => openModal('edit', modal.data)}
+        enfocar={modal.desde ?? null} onEdit={() => openModal('edit', liveModalData)}
         onDeactivate={() => openModal('deactivate', modal.data)}
         onDelete={() => openModal('delete', modal.data)}
         onAddNote={addNote}
         puesto={puestoDe(liveModalData)} onAbrirPuesto={abrirPuesto} onTrasladar={(item) => openModal('trasladar', item)}
-        onRegistrarEvento={registrarEvento}
+        onRegistrarEvento={handleEvento} onAnular={handleAnular}
       />
-      <TrasladarModal isOpen={modal.type === 'trasladar'} onClose={() => openModal('preview', modal.data)} equipo={modal.type === 'trasladar' ? liveModalData : null}
+      <TrasladarModal isOpen={modal.type === 'trasladar'} onClose={volverAFicha} equipo={modal.type === 'trasladar' ? liveModalData : null}
         origen={modal.type === 'trasladar' ? puestoDe(liveModalData) : null} puestos={puestos} items={items} onConfirm={handleTrasladar} />
       <DeactivateModal isOpen={modal.type === 'deactivate'} onClose={volverAFicha} onDeactivate={handleDeactivate}
         item={modal.type === 'deactivate' ? liveModalData : null} puesto={modal.type === 'deactivate' ? puestoDe(liveModalData) : null} />

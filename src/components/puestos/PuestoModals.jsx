@@ -3,7 +3,7 @@ import { Plus, Trash2, Search, ArrowRight, AlertTriangle, MoveRight, Users as Us
 import { Modal, Button, BotonCancelar, Field, FormActions, Spinner, StatusDot } from '../ui';
 import { fieldClass } from '../ui/fieldClasses';
 import useAsyncAction from '../../hooks/useAsyncAction';
-import { hoyLocal, formatFecha } from '../../utils/format';
+import { hoyLocal, formatFecha, isoDeTimestamp } from '../../utils/format';
 import { coincide, camposPuesto } from '../../utils/buscar';
 import { CATEGORY_ICONS } from '../../config/categoryIcons';
 import {
@@ -267,7 +267,7 @@ export const CasillaPickerModal = ({ isOpen, onClose, items, puestos, puesto, ca
                 return <Candidato key={e.id} e={e} onPick={setElegido} donde={en ? `en ${en.nombre}` : e.estado === 'Disponible' ? '' : e.personaEncargada} />;
               })}
             </ul>
-            <label className="flex items-center gap-2 text-xs text-brand-slate cursor-pointer w-fit">
+            <label className="flex items-center gap-2 min-h-11 raton:min-h-0 text-xs text-brand-slate cursor-pointer w-fit">
               <input type="checkbox" checked={todos} onChange={e => setTodos(e.target.checked)} className="w-4 h-4 rounded border-brand-border" />
               Mostrar equipos de otros tipos (si alguno está mal clasificado)
             </label>
@@ -519,6 +519,7 @@ export const RetirarModal = ({ isOpen, onClose, equipo, onConfirm }) => {
 
 // ── Mantenimiento o novedad (lo mismo que el formato F-MAN) ──
 // `aviso` reemplaza el texto que explica a dónde va el registro (lo usa la hoja de un equipo suelto).
+const hayMasReciente = (e, iso) => !!iso && isoDeTimestamp(e?.ultimoMantenimiento) > iso;
 const TIPOS_REGISTRO = ['preventivo', 'correctivo', 'novedad'];
 export const EventoModal = ({ isOpen, onClose, onConfirm, tipoInicial = 'preventivo', principal, aviso }) => {
   const [tipo, setTipo] = useState(tipoInicial);
@@ -559,7 +560,7 @@ export const EventoModal = ({ isOpen, onClose, onConfirm, tipoInicial = 'prevent
         ) : (tipo === 'preventivo' || tipo === 'correctivo') && (
           <p className="text-xs text-brand-gray -mt-1">
             {principal
-              ? <>Queda también en el historial de <span className="font-medium text-brand-slate">{etiquetaEquipo(principal)}</span>{tipo === 'preventivo' ? ' y actualiza su próximo mantenimiento.' : '.'}</>
+              ? <>Queda también en el historial de <span className="font-medium text-brand-slate">{etiquetaEquipo(principal)}</span>{tipo !== 'preventivo' ? '.' : hayMasReciente(principal, fecha) ? '. Su próximo mantenimiento no cambia: ya tiene uno más reciente.' : ' y actualiza su próximo mantenimiento.'}</>
               : 'El puesto no tiene CPU ni portátil: queda solo en la hoja de vida.'}
           </p>
         )}
@@ -674,7 +675,7 @@ export const MantenimientoModal = ({ isOpen, onClose, onConfirm, equipo, ubicaci
         {muchos && <p className="text-xs text-brand-gray">La misma fecha y los mismos trabajos quedan en la hoja de vida de cada equipo, y en la de su puesto si tiene.</p>}
         {eq && !muchos && (
           <p className="text-xs text-brand-gray">
-            {ver.conPuesto ? 'Queda en la hoja de vida del puesto y en la de' : 'Queda en la hoja de vida de'} <span className="font-medium text-brand-slate">{etiquetaEquipo(eq)}</span>, y actualiza su próximo mantenimiento.
+            {ver.conPuesto ? 'Queda en la hoja de vida del puesto y en la de' : 'Queda en la hoja de vida de'} <span className="font-medium text-brand-slate">{etiquetaEquipo(eq)}</span>{hayMasReciente(eq, fecha) ? '. Su próximo mantenimiento no cambia: ya tiene uno más reciente.' : ', y actualiza su próximo mantenimiento.'}
           </p>
         )}
         <FormActions error={error}>

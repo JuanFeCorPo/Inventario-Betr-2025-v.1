@@ -38,18 +38,18 @@ const useInventory = (db, user) => {
   // ── Crear / Editar equipo ────────────────────
   // La primera entrada ("Equipo creado…") no se escribe en el historial:
   // se sintetiza en la UI a partir de createdAt/addedByEmail. Esto deja
-  // que Lector cree equipos sin necesitar permiso de escritura en historial
+  // que un Auxiliar cree equipos sin necesitar permiso de escritura en historial
   // (reservado a Administrador para ediciones, bajas y notas reales).
   const saveItem = async (itemData, motivoEstado) => {
+    // Al editar llega solo lo que se cambió (ver soloCambios en utils/historial.js)
     const { id, ...data } = itemData;
 
     // Un equipo deja de considerarse "Nuevo" en cuanto se asigna a alguien,
     // aunque luego vuelva a quedar "Disponible" (ej. renuncia de un colaborador).
-    if (data.estado === 'En Uso' && data.condicion === 'Nuevo') {
-      data.condicion = 'Usado';
-    }
+    const usado = (final) => { if (final.estado === 'En Uso' && final.condicion === 'Nuevo') data.condicion = 'Usado'; };
 
     if (id) {
+      if (Object.keys(data).length === 0) return itemData;
       // El historial legado (si el equipo aún lo tiene embebido) llega en `data`
       // porque el formulario parte de una copia de currentItem — nunca debe
       // volver a escribirse ni entrar en el diff, solo vive de forma pasiva.
@@ -62,6 +62,7 @@ const useInventory = (db, user) => {
       const ref      = doc(db, EQUIPOS_PATH, id);
       const snap     = await getDoc(ref);
       const oldData  = snap.data();
+      usado({ ...oldData, ...data });
       const changes  = [];
 
       for (const key in data) {
@@ -72,7 +73,7 @@ const useInventory = (db, user) => {
           if (key === 'fechaIngreso' && isoDeTimestamp(newVal) === isoDeTimestamp(oldVal)) data[key] = oldVal;
           else if (!newVal.isEqual(oldVal))
             changes.push({ field: key, from: formatFecha(diaDeTimestamp(oldVal)), to: formatFecha(diaDeTimestamp(newVal)) });
-        } else if (newVal !== oldVal) {
+        } else if ((newVal ?? '') !== (oldVal ?? '')) {
           changes.push({ field: key, from: oldVal ?? '', to: newVal ?? '' });
         }
       }
@@ -95,6 +96,7 @@ const useInventory = (db, user) => {
         await addDoc(collection(db, EQUIPOS_PATH, id, HISTORIAL), entry);
       }
     } else {
+      usado(data);
       const ref = await addDoc(collection(db, EQUIPOS_PATH), {
         ...data,
         addedBy: user.uid,
@@ -116,23 +118,31 @@ const useInventory = (db, user) => {
   // ── Registrar en la hoja de vida del equipo (F-MAN-03) ──
   // Mantenimiento, novedad o nota con fecha propia. Se guarda con campos
   // (tipo, fecha, descripción…) para armar el formato, y con `action` para la trazabilidad.
+  // Devuelve Deshacer: borra el registro y le devuelve su último mantenimiento.
   const registrarEvento = async (equipo, { tipo, fecha, descripcion, reporta }) => {
     const [y, m, d] = fecha.split('-').map(Number);
     const fechaTs = Timestamp.fromDate(new Date(y, m - 1, d, 12));
     const desc = descripcion.trim();
     const etiqueta = { preventivo: 'Mantenimiento preventivo', correctivo: 'Mantenimiento correctivo', novedad: 'Novedad', nota: 'Nota' }[tipo];
     const batch = writeBatch(db);
-    batch.set(doc(collection(db, EQUIPOS_PATH, equipo.id, HISTORIAL)), {
-      timestamp: Timestamp.now(), user: user.email,
+    const refEquipo = doc(db, EQUIPOS_PATH, equipo.id);
+    const registro = doc(collection(db, EQUIPOS_PATH, equipo.id, HISTORIAL));
+    const antes = equipo.ultimoMantenimiento;
+    const mueve = tipo === 'preventivo' && vaEnCronograma(equipo) && fechaTs.toMillis() > (antes?.toMillis?.() ?? 0);
+    batch.set(registro, {
+      timestamp: Timestamp.now(), user: user.email, ...(tipo === 'preventivo' && antes ? { ultimoAntes: antes } : {}),
       tipo, fecha: fechaTs, descripcion: desc, responsable: user.nombre || user.email,
       ...(reporta?.trim() ? { reporta: reporta.trim() } : {}),
       action: `${etiqueta} (${formatFecha(fechaTs.toDate())}).\n${desc}${reporta?.trim() ? `\nReporta: ${reporta.trim()}` : ''}`,
     });
-    if (tipo === 'preventivo' && vaEnCronograma(equipo)) {
-      const previo = equipo.ultimoMantenimiento?.toMillis?.() ?? 0;
-      if (fechaTs.toMillis() > previo) batch.update(doc(db, EQUIPOS_PATH, equipo.id), { ultimoMantenimiento: fechaTs });
-    }
+    if (mueve) batch.update(refEquipo, { ultimoMantenimiento: fechaTs });
     await batch.commit();
+    return async () => {
+      const b = writeBatch(db);
+      b.delete(registro);
+      if (mueve) b.update(refEquipo, { ultimoMantenimiento: antes ?? deleteField() });
+      await b.commit();
+    };
   };
 
   // ── Completar cargadores (desde Observaciones) ──

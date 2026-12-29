@@ -143,6 +143,14 @@ const PuestosScreen = ({ db, user, onBack, nav, onNavigate, onReflejar, onAtras 
   const selected = puestos.find(p => p.id === selectedId) ?? archivados.find(p => p.id === selectedId);
 
   useEffect(() => { if (!selectedId) onReflejar({ ver: vista === 'todos' ? '' : vista, q: term.trim() }); }, [selectedId, vista, term, onReflejar]);
+  const noExiste = !!selectedId && !loading && !selected;
+  const visto = useRef(null); // si ya se estaba viendo (se eliminó o archivó) no es un enlace malo
+  if (selected) visto.current = selectedId;
+  useEffect(() => {
+    if (!noExiste || visto.current === selectedId) return;
+    showToast('Ese puesto no existe. Revisa el enlace');
+    onNavigate('puestos', {}, { reemplazar: true, quieto: true });
+  }, [noExiste, selectedId, showToast, onNavigate]);
   const abrir = (id) => onNavigate('puestos', { puestoId: id });
   const aLaLista = () => onNavigate('puestos', {}, { reemplazar: true, quieto: true });
   // Al volver de una hoja, el foco queda en su fila (la altura de la lista la recupera useNavegacion)

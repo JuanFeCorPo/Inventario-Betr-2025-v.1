@@ -33,7 +33,7 @@ const googleErrorMessage = (code) => {
 };
 
 const SoporteLink = ({ children = SUPPORT_EMAIL, oscuro = false }) => (
-  <a href={mailto} className={`inline-block py-3 -my-3 raton:py-0 raton:my-0 font-medium underline underline-offset-2 ${oscuro ? 'text-brand-amber decoration-brand-amber/40 hover:decoration-brand-amber' : 'text-brand-ember decoration-brand-ember/40 hover:decoration-brand-ember'}`}>
+  <a href={mailto} className={`inline-block py-[13px] -my-[13px] raton:py-0 raton:my-0 font-medium underline underline-offset-2 ${oscuro ? 'text-brand-amber decoration-brand-amber/40 hover:decoration-brand-amber' : 'text-brand-ember decoration-brand-ember/40 hover:decoration-brand-ember'}`}>
     {children}
   </a>
 );
@@ -215,7 +215,7 @@ const LoginScreen = ({ onLogin, onGoogleLogin, onResetPassword, accessError, not
                   {capsOn && <p id="login-caps" role="status" className="text-xs text-amber-800 font-medium mt-1.5">Bloq Mayús está activado.</p>}
                   <div className="flex justify-end mt-1">
                     <button type="button" onClick={handleReset} disabled={resetLocked}
-                      className="text-xs font-medium text-brand-ember hover:underline underline-offset-2 py-1.5 disabled:text-brand-gray disabled:no-underline disabled:cursor-not-allowed">
+                      className="text-xs font-medium text-brand-ember hover:underline underline-offset-2 min-h-11 raton:min-h-0 py-1.5 disabled:text-brand-gray disabled:no-underline disabled:cursor-not-allowed">
                       ¿Olvidaste tu contraseña?
                     </button>
                   </div>
